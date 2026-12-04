@@ -106,6 +106,7 @@ window.WSI18n.register('zh-CN', {
   'quote.excerptPrompt': '引用文档 `{file}`{location}：\n{excerpt}{instructions}',
   'quote.filePrompt': '请查看文件 `{name}`（路径：`{path}`）',
   'quote.hostUnconfirmed': '宿主未确认发送',
+  'quote.openCanvas': '送入画布精标',
   'quote.promptComment': '\n\n修改/处理意见：{comment}',
   'quote.promptDefault': '\n\n请针对以上内容提供分析或修改建议。',
   'quote.selectContent': '请选择要引用的文档内容',

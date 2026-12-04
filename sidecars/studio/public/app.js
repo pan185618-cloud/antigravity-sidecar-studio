@@ -1359,6 +1359,7 @@
       toolbarEl: subtoolbar,
       capabilities: state.capabilities,
       conversationId: state.conversationId,
+      getConversationId: () => state.conversationId,
       getWorkspaceGen: () => state.workspaceGen,
       prevState,
       showToast,
@@ -1390,8 +1391,11 @@
           renderPreviewErrorCard(stage, err, file);
         }
       },
-      onQuoteRequest: ({ text, locationLabel }) => {
-        openQuoteModal({ text, locationLabel });
+      onOpenCropInCanvas: (cropFile) => {
+        if (cropFile?.path) openFilePreview(cropFile);
+      },
+      onQuoteRequest: (payload) => {
+        openQuoteModal(payload || {});
       },
     };
 
@@ -1756,13 +1760,52 @@
   document.addEventListener('mouseup', () => setTimeout(checkPreviewSelection, 10));
   document.addEventListener('keyup', () => setTimeout(checkPreviewSelection, 10));
 
-  function openQuoteModal({ text, locationLabel = '' }) {
+  function clearQuoteModalPreview() {
+    const imgWrap = $('quoteImagePreviewWrap');
+    const imgEl = $('quoteImagePreview');
+    if (imgEl) imgEl.removeAttribute('src');
+    if (imgWrap) imgWrap.classList.add('is-hidden');
+    const openCanvasBtn = $('quoteOpenCanvasBtn');
+    if (openCanvasBtn) openCanvasBtn.classList.add('is-hidden');
+  }
+
+  function closeQuoteModal() {
+    const modal = $('quoteModal');
+    motionClose(modal, {
+      onDone: () => {
+        if (modal?.classList.contains('is-hidden')) {
+          clearQuoteModalPreview();
+        }
+      },
+    });
+  }
+
+  function openQuoteModal({ text, locationLabel = '', previewDataUrl = '', cropFile = null, resolvedConversationId = '' } = {}) {
     if (!state.activeFile || !text) return;
+    if (!state.conversationId && resolvedConversationId) {
+      state.conversationId = resolvedConversationId;
+      loadStagedComments();
+    }
     closeStagedPopover();
     motionClose(quoteFab);
-    state.pendingQuote = { file: state.activeFile, text, locationLabel };
+    state.pendingQuote = { file: state.activeFile, text, locationLabel, cropFile: cropFile || null };
     const loc = locationLabel ? ` (${locationLabel})` : '';
     $('quoteSourceMeta').textContent = t('quote.source', { file: state.activeFile.relPath || state.activeFile.name, location: loc });
+    const imgWrap = $('quoteImagePreviewWrap');
+    const imgEl = $('quoteImagePreview');
+    if (imgWrap && imgEl) {
+      if (previewDataUrl) {
+        imgEl.src = previewDataUrl;
+        imgWrap.classList.remove('is-hidden');
+      } else {
+        imgEl.removeAttribute('src');
+        imgWrap.classList.add('is-hidden');
+      }
+    }
+    const openCanvasBtn = $('quoteOpenCanvasBtn');
+    if (openCanvasBtn) {
+      openCanvasBtn.classList.toggle('is-hidden', !cropFile?.path);
+    }
     $('quoteExcerptBox').textContent = text;
     $('quoteCommentInput').value = '';
     motionOpen($('quoteModal'));
@@ -1773,9 +1816,17 @@
     if (selectedQuoteText) openQuoteModal({ text: selectedQuoteText });
   });
 
-  $('quoteModalClose').addEventListener('click', () => motionClose($('quoteModal')));
+  $('quoteModalClose').addEventListener('click', () => closeQuoteModal());
   $('quoteModal').addEventListener('click', (e) => {
-    if (e.target === $('quoteModal')) motionClose($('quoteModal'));
+    if (e.target === $('quoteModal')) closeQuoteModal();
+  });
+
+  $('quoteOpenCanvasBtn')?.addEventListener('click', () => {
+    const cropFile = state.pendingQuote?.cropFile;
+    closeQuoteModal();
+    if (cropFile?.path) {
+      openFilePreview(cropFile);
+    }
   });
 
   $('quoteSendBtn').addEventListener('click', async () => {
@@ -1791,7 +1842,7 @@
     const instructions = comment ? t('quote.promptComment', { comment }) : t('quote.promptDefault');
     const message = t('quote.excerptPrompt', { file: pathLabel, location: loc, excerpt: quotedBlock, instructions });
 
-    motionClose($('quoteModal'));
+    closeQuoteModal();
     await sendToAgent(message);
   });
 
@@ -2019,7 +2070,7 @@
     state.stagedComments.push(item);
     saveStagedComments();
     state.pendingQuote = null;
-    motionClose($('quoteModal'));
+    closeQuoteModal();
     renderStagedCommentsUi();
     const btn = $('stagedCommentsBtn');
     btn.classList.remove('is-pulse');

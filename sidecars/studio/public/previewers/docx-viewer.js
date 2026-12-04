@@ -284,6 +284,7 @@
     let justSavedTimer = null;
     let keyHandler = null;
     let pdfCtrl = null;
+    let figQuoteCleanup = null;
     let resizeObserver = null;
     let resizeRafId = 0;
     let lastObservedWidth = 0;
@@ -292,6 +293,15 @@
     let docxXmlDoc = null;
     let xmlParagraphs = [];
     const canEdit = Boolean(onSaveFile && global.JSZip);
+
+    const clearFigQuotes = () => {
+      if (!figQuoteCleanup) return;
+      const fn = figQuoteCleanup;
+      figQuoteCleanup = null;
+      try {
+        fn();
+      } catch {}
+    };
 
     const destroy = () => {
       if (destroyed) return;
@@ -304,6 +314,7 @@
         resizeRafId = 0;
       }
       resizeObserver?.disconnect();
+      clearFigQuotes();
       pdfCtrl?.destroy();
     };
     registerCleanup?.(destroy);
@@ -704,7 +715,8 @@
       nativeZoomBox.style.zoom = String(z);
     }
 
-    async function renderNativeDocx() {
+    async function renderNativeDocx(myModeSeq = modeSeq) {
+      const isModeStale = () => destroyed || Boolean(ctx.isStale?.()) || myModeSeq !== modeSeq;
       updateEditUi();
       stageEl.innerHTML = '';
       const wrapper = document.createElement('div');
@@ -740,7 +752,7 @@
         renderAltChunks: false,
       });
 
-      if (destroyed) return;
+      if (isModeStale()) return;
       sanitizeDocxDom(zoomBox);
       if (editMode && canEdit) {
         bindInPlaceEditing(zoomBox);
@@ -753,20 +765,37 @@
           showToast?.(t('docx.editEnabled'), 1800);
         });
       }
+      if (!editMode) {
+        clearFigQuotes();
+        figQuoteCleanup =
+          global.WSDocFigureQuote?.attachDocxFigureQuotes({
+            containerEl: zoomBox,
+            mountEl: stageEl,
+            file,
+            conversationId,
+            getConversationId: ctx.getConversationId,
+            getWorkspaceGen: ctx.getWorkspaceGen,
+            onQuoteRequest: ctx.onQuoteRequest,
+            onOpenCropInCanvas: ctx.onOpenCropInCanvas,
+            showToast,
+            isDead: isModeStale,
+          }) || null;
+      }
       applyNativeZoom();
       if (prevState?.scrollTop) {
         stageEl.scrollTop = prevState.scrollTop;
       }
     }
 
-    async function renderReaderDocx() {
+    async function renderReaderDocx(myModeSeq = modeSeq) {
+      const isModeStale = () => destroyed || Boolean(ctx.isStale?.()) || myModeSeq !== modeSeq;
       onStatusBadge?.(t('docx.readerBadge'));
       stageEl.innerHTML = '';
       if (typeof global.mammoth?.convertToHtml !== 'function' || typeof global.DOMPurify?.sanitize !== 'function') {
         throw makeVendorMissingError(t('docx.readerVendor', undefined, 'The offline Word reader (mammoth / DOMPurify) is unavailable.'));
       }
       const res = await global.mammoth.convertToHtml({ arrayBuffer: currentBuffer.slice(0) });
-      if (destroyed || ctx.isStale?.()) return;
+      if (isModeStale()) return;
       const safeHtml = global.DOMPurify.sanitize(res.value || `<p>${escapeHtml(t('docx.empty'))}</p>`, {
         FORBID_TAGS: [
           'script',
@@ -823,6 +852,20 @@
 
       wrap.appendChild(paper);
       stageEl.appendChild(wrap);
+      clearFigQuotes();
+      figQuoteCleanup =
+        global.WSDocFigureQuote?.attachDocxFigureQuotes({
+          containerEl: paper,
+          mountEl: stageEl,
+          file,
+          conversationId,
+          getConversationId: ctx.getConversationId,
+          getWorkspaceGen: ctx.getWorkspaceGen,
+          onQuoteRequest: ctx.onQuoteRequest,
+          onOpenCropInCanvas: ctx.onOpenCropInCanvas,
+          showToast,
+          isDead: isModeStale,
+        }) || null;
       if (prevState?.scrollTop) {
         stageEl.scrollTop = prevState.scrollTop;
       }
@@ -863,6 +906,13 @@
           extraToolbarRight: extraRight,
           registerCleanup,
           isStale: isPdfStale,
+          file,
+          conversationId,
+          getConversationId: ctx.getConversationId,
+          getWorkspaceGen: ctx.getWorkspaceGen,
+          onQuoteRequest: ctx.onQuoteRequest,
+          onOpenCropInCanvas: ctx.onOpenCropInCanvas,
+          showToast,
         });
         if (isPdfStale()) {
           nextCtrl?.destroy?.();
@@ -879,6 +929,7 @@
     async function renderCurrentMode() {
       if (destroyed || ctx.isStale?.()) return;
       const myModeSeq = ++modeSeq;
+      clearFigQuotes();
       if (pdfCtrl) {
         pdfCtrl.destroy();
         pdfCtrl = null;
@@ -887,9 +938,9 @@
       buildToolbar();
       updateEditUi();
       if (viewMode === 'native') {
-        await renderNativeDocx();
+        await renderNativeDocx(myModeSeq);
       } else if (viewMode === 'reader') {
-        await renderReaderDocx();
+        await renderReaderDocx(myModeSeq);
       } else {
         await renderPdfMode(myModeSeq);
       }

@@ -106,6 +106,7 @@ window.WSI18n.register('en', {
   'quote.excerptPrompt': 'Excerpt from `{file}`{location}:\n{excerpt}{instructions}',
   'quote.filePrompt': 'Please review the file `{name}` (path: `{path}`).',
   'quote.hostUnconfirmed': 'Antigravity did not confirm the message was sent.',
+  'quote.openCanvas': 'Annotate on Canvas',
   'quote.promptComment': '\n\nFeedback or instructions: {comment}',
   'quote.promptDefault': '\n\nPlease analyze this excerpt or suggest revisions.',
   'quote.selectContent': 'Select document content to quote.',

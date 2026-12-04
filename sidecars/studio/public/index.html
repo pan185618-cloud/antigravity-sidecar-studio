@@ -321,11 +321,15 @@
         </div>
         <div class="ws-modal-body">
           <div id="quoteSourceMeta" class="ws-quote-meta"></div>
+          <div id="quoteImagePreviewWrap" class="ws-quote-img-wrap is-hidden">
+            <img id="quoteImagePreview" alt="" />
+          </div>
           <pre id="quoteExcerptBox" class="ws-quote-excerpt"></pre>
           <label class="ws-field-label" for="quoteCommentInput" data-i18n="quote.commentLabel">附带修改意见或指令（可选）</label>
           <textarea id="quoteCommentInput" rows="3" placeholder="例如：请把这一段改写得更精炼，或补充实证数据支持..." data-i18n-placeholder="quote.commentPlaceholder"></textarea>
         </div>
         <div class="ws-modal-footer">
+          <button id="quoteOpenCanvasBtn" class="ws-btn-ghost is-hidden" type="button"><span data-ws-icon="ui-edit" data-size="13"></span><span data-i18n="quote.openCanvas">送入画布精标</span></button>
           <button id="quoteCommentBtn" class="ws-btn-secondary" type="button" title="暂存到右上角「待发批注」篮，可叠加多条后一键合并发给 AI" data-i18n-title="quote.stageTitle"><span data-ws-icon="ui-note" data-size="13"></span><span data-i18n="quote.stage">暂存为批注</span></button>
           <button id="quoteSendBtn" class="ws-btn-primary" type="button"><span data-ws-icon="ui-send" data-size="13"></span><span data-i18n="quote.send">立即发给 AI</span></button>
         </div>
@@ -582,6 +586,7 @@
   <script src="/shared.js"></script>
   <script>window.WSI18n && window.WSI18n.applyDom();</script>
   <script src="/icons.js"></script>
+  <script src="/doc-figure-quote.js"></script>
   <script src="/previewers/pdf-viewer.js"></script>
   <script src="/previewers/docx-viewer.js"></script>
   <script src="/previewers/xlsx-viewer.js"></script>

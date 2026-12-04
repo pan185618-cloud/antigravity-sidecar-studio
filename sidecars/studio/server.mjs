@@ -39,6 +39,7 @@ import {
   openFileWithDefaultApp,
 } from './lib/local-opener.mjs';
 import { OfficeConverter } from './lib/office-converter.mjs';
+import { saveQuoteCrop } from './lib/quote-crop.mjs';
 import {
   CONV_ID_RE,
   isUnderRoot,
@@ -1043,6 +1044,26 @@ export function createStudioServer({
     'POST'
   );
 
+  // POST /api/quote/crop
+  app.api(
+    '/api/quote/crop',
+    (data) => {
+      try {
+        const result = saveQuoteCrop(data, {
+          security,
+          appDataDir,
+          effectiveConvId,
+          assertWorkspaceGen,
+          isGlobalAuxMode,
+        });
+        return jsonResponse(ResponseClass, result);
+      } catch (err) {
+        return handleApiError(ResponseClass, err);
+      }
+    },
+    'POST'
+  );
+
   // POST /api/file/open-local
   app.api(
     '/api/file/open-local',
@@ -1345,7 +1366,23 @@ async function runSelfTests() {
   assert.equal(typeof SidecarApp, 'function', 'SidecarApp must be a constructor');
   assert.equal(typeof ResponseClass, 'function', 'Response must be a constructor');
 
-  const tmpRoot = mkdtempSync(join(tmpdir(), 'ws-studio-test-'));
+  const savedSelfTestEnv = {
+    ANTIGRAVITY_WORKSPACE_ROOTS: process.env.ANTIGRAVITY_WORKSPACE_ROOTS,
+    ANTIGRAVITY_WORKSPACE_DIR: process.env.ANTIGRAVITY_WORKSPACE_DIR,
+    ANTIGRAVITY_PROJECT_ROOT: process.env.ANTIGRAVITY_PROJECT_ROOT,
+    ANTIGRAVITY_LS_ADDRESS: process.env.ANTIGRAVITY_LS_ADDRESS,
+    ANTIGRAVITY_CSRF_TOKEN: process.env.ANTIGRAVITY_CSRF_TOKEN,
+    ANTIGRAVITY_SIDECAR_WEB_PORT: process.env.ANTIGRAVITY_SIDECAR_WEB_PORT,
+    ANTIGRAVITY_SIDECAR_UI_TOKEN: process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN,
+    ANTIGRAVITY_CONVERSATION_ID: process.env.ANTIGRAVITY_CONVERSATION_ID,
+    ANTIGRAVITY_DISABLE_CONV_DISCOVERY: process.env.ANTIGRAVITY_DISABLE_CONV_DISCOVERY,
+  };
+  delete process.env.ANTIGRAVITY_WORKSPACE_ROOTS;
+  delete process.env.ANTIGRAVITY_WORKSPACE_DIR;
+  delete process.env.ANTIGRAVITY_PROJECT_ROOT;
+  delete process.env.ANTIGRAVITY_DISABLE_CONV_DISCOVERY;
+
+  const tmpRoot = realpathSync(mkdtempSync(join(tmpdir(), 'ws-studio-test-')));
   const wsDir = join(tmpRoot, 'workspace');
   const ignoredDir = join(wsDir, 'node_modules');
   const appDataDir = join(tmpRoot, 'appdata');
@@ -1476,8 +1513,21 @@ async function runSelfTests() {
       'index.html must expose local-open tooltip'
     );
     assert.ok(!homeHtml.includes('id="previewOpenNativeBtn"'), 'index.html must replace #previewOpenNativeBtn');
+    const figQuoteScript = homeHtml.indexOf('<script src="/doc-figure-quote.js"></script>');
+    const pdfScript = homeHtml.indexOf('<script src="/previewers/pdf-viewer.js"></script>');
+    const docxScript = homeHtml.indexOf('<script src="/previewers/docx-viewer.js"></script>');
     const imageScript = homeHtml.indexOf('<script src="/previewers/image-viewer.js"></script>');
     const appScript = homeHtml.indexOf('<script src="/app.js"></script>');
+    assert.ok(
+      figQuoteScript >= 0 && figQuoteScript < pdfScript && pdfScript < docxScript && docxScript < appScript,
+      'doc-figure-quote.js must load before pdf-viewer.js, docx-viewer.js, and app.js'
+    );
+    assert.ok(homeHtml.includes('id="quoteImagePreviewWrap"'), 'index.html must include #quoteImagePreviewWrap');
+    assert.ok(homeHtml.includes('id="quoteOpenCanvasBtn"'), 'index.html must include #quoteOpenCanvasBtn');
+    const rFigQuote = await fetch(base + '/doc-figure-quote.js');
+    assert.equal(rFigQuote.status, 200);
+    assert.match(rFigQuote.headers.get('content-type'), /^application\/javascript/);
+    assert.match(await rFigQuote.text(), /WSDocFigureQuote/);
     assert.ok(imageScript >= 0 && imageScript < appScript, 'image previewer must load before app.js');
     const rImagePreviewer = await fetch(base + '/previewers/image-viewer.js');
     assert.equal(rImagePreviewer.status, 200);
@@ -2672,6 +2722,108 @@ async function runSelfTests() {
     assert.equal(deniedOtherConv.status, 403, 'save-as rejects images in other conversations');
     assert.equal(existsSync(join(otherConvDir, 'other_annotated.png')), false);
 
+    // 11a. POST /api/quote/crop (brain scratch storage, zero workspace pollution, raw + save-as chain, & security guards)
+    {
+      const quoteCrop = (fields = {}, auth = true, method = 'POST') =>
+        fetch(`${base}/api/quote/crop`, {
+          method,
+          headers: {
+            ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+            ...(auth ? { 'X-Sidecar-Token': token } : {}),
+          },
+          ...(method === 'POST'
+            ? {
+                body: JSON.stringify({
+                  sourcePath: sampleDoc,
+                  page: 3,
+                  encoding: 'base64',
+                  content: `data:image/png;base64,${pngContent}`,
+                  workspaceGen: curGen,
+                  ...fields,
+                }),
+              }
+            : {}),
+        });
+
+      assert.equal((await quoteCrop({}, false)).status, 401, 'quote/crop requires Sidecar token');
+      assert.equal((await quoteCrop({}, true, 'GET')).status, 405, 'quote/crop rejects GET');
+
+      const wsEntriesBeforeCrop = readdirSync(wsDir).sort();
+      const rCropOk = await quoteCrop();
+      assert.equal(rCropOk.status, 200);
+      const cropJson = await rCropOk.json();
+      const expectedQuotesDir = join(realpathSync(brainDir), 'scratch', 'sidecar-quotes');
+      assert.equal(cropJson.success, true);
+      assert.match(cropJson.file.name, /^report_p3_[0-9a-z]+_[0-9a-f]{6}\.png$/);
+      assert.equal(cropJson.file.relPath, `scratch/sidecar-quotes/${cropJson.file.name}`);
+      assert.equal(cropJson.file.path, join(expectedQuotesDir, cropJson.file.name));
+      assert.equal(isUnderRoot(cropJson.file.path, expectedQuotesDir), true);
+      assert.equal(cropJson.file.uri, pathToFileURL(cropJson.file.path).href);
+      assert.equal(cropJson.file.ext, '.png');
+      assert.equal(cropJson.file.category, 'image');
+      assert.equal(cropJson.file.size, pngBytes.length);
+      assert.equal(cropJson.file.mtimeMs, statSync(cropJson.file.path).mtimeMs);
+      assert.equal(cropJson.file.accessScope, 'brain');
+      assert.equal(cropJson.file.readOnly, true);
+      assert.equal(cropJson.file.canSave, false);
+      assert.equal(cropJson.file.canSaveAs, true);
+      assert.equal(cropJson.file.canOpenLocal, true);
+      assert.deepEqual(readFileSync(cropJson.file.path), pngBytes);
+      assert.deepEqual(
+        readdirSync(wsDir).sort(),
+        wsEntriesBeforeCrop,
+        'quote/crop must never write screenshot files into user workspace'
+      );
+      assert.equal(existsSync(join(wsDir, 'scratch')), false);
+
+      // Plain base64 without data: prefix and without page suffix also succeeds
+      const rCropNoPage = await quoteCrop({ sourcePath: sampleMd, page: undefined, content: pngContent });
+      assert.equal(rCropNoPage.status, 200);
+      const cropNoPageJson = await rCropNoPage.json();
+      assert.match(cropNoPageJson.file.name, /^README_[0-9a-z]+_[0-9a-f]{6}\.png$/);
+
+      // Saved quote crop can be fetched via GET /api/file/raw and annotated via POST /api/file/save-as
+      const rCropRaw = await fetch(`${base}/api/file/raw?path=${encodeURIComponent(cropJson.file.path)}`);
+      assert.equal(rCropRaw.status, 200);
+      assert.equal(rCropRaw.headers.get('x-file-access-scope'), 'brain');
+      assert.deepEqual(Buffer.from(await rCropRaw.arrayBuffer()), pngBytes);
+
+      const rCropAnnotated = await saveAs({
+        sourcePath: cropJson.file.path,
+        fileName: 'report_p3_annotated.png',
+        content: replacementPng,
+      });
+      assert.equal(rCropAnnotated.status, 200);
+      const cropAnnotatedJson = await rCropAnnotated.json();
+      assert.equal(cropAnnotatedJson.relPath, 'scratch/sidecar-quotes/report_p3_annotated.png');
+      assert.equal(cropAnnotatedJson.path, join(expectedQuotesDir, 'report_p3_annotated.png'));
+      assert.deepEqual(readFileSync(cropAnnotatedJson.path), Buffer.from(replacementPng, 'base64'));
+      assert.deepEqual(readFileSync(cropJson.file.path), pngBytes, 'save-as preserves original quote crop');
+
+      // Invalid payloads (400), unauthorized sourcePath (403), forged conversationId (403), stale workspaceGen (409)
+      for (const badPayload of [
+        { content: Buffer.from('\xff\xd8\xff\xe0not-a-png-payload').toString('base64') },
+        { content: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64') },
+        { content: 'not@valid!base64' },
+        { content: '' },
+        { encoding: 'utf8' },
+      ]) {
+        const rBad = await quoteCrop(badPayload);
+        assert.equal(rBad.status, 400, `Expected 400 for invalid quote payload: ${JSON.stringify(badPayload)}`);
+      }
+      assert.equal((await quoteCrop({ sourcePath: escapePath })).status, 403, 'rejects outside workspace sourcePath');
+      assert.equal((await quoteCrop({ sourcePath: trPath })).status, 403, 'rejects .system_generated sourcePath');
+      assert.equal(
+        (await quoteCrop({ sourcePath: otherVideo })).status,
+        403,
+        'rejects cross-conversation brain sourcePath in host-bound mode'
+      );
+      const rForgedConv = await quoteCrop({ conversationId: conv2 });
+      assert.equal(rForgedConv.status, 403, 'rejects forged cross-conversation ID');
+      assert.match((await rForgedConv.json()).error, /Conversation mismatch/);
+      assert.equal((await quoteCrop({ workspaceGen: curGen - 1 })).status, 409, 'rejects stale workspaceGen');
+    }
+
     // 11b. Local file opener unit tests & POST /api/file/open-local route checks
     {
       for (const badPath of ['', '   ', 'README.md', 'C:\\tmp\\bad\0.txt']) {
@@ -3297,6 +3449,13 @@ async function runSelfTests() {
         const noWorkspaceStream = await fetch(globalPathUrl('/api/file/stream', externalVideo, ''));
         assert.equal(noWorkspaceStream.headers.get('x-file-access-scope'), 'external-preview');
         assert.deepEqual(Buffer.from(await noWorkspaceStream.arrayBuffer()), videoBytes);
+        const noConvCrop = await globalPost('/api/quote/crop', {
+          sourcePath: externalVideo,
+          encoding: 'base64',
+          content: pngContent,
+        });
+        assert.equal(noConvCrop.status, 409, 'quote/crop returns 409 when no active conversation is bound');
+        assert.equal((await noConvCrop.json()).code, 'NO_ACTIVE_CONVERSATION');
         delete process.env.ANTIGRAVITY_DISABLE_CONV_DISCOVERY;
 
         const systemPath = process.platform === 'win32'
@@ -3455,8 +3614,15 @@ async function runSelfTests() {
 
     testSummary = `staticRoutes=${studio.staticInfo.count}, xlsx=${XLSX.version}, converters=${JSON.stringify(healthJson.converters)}`;
   } finally {
-    await studio.close();
-    rmSync(tmpRoot, { recursive: true, force: true });
+    try {
+      await studio.close();
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+      for (const [k, v] of Object.entries(savedSelfTestEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   }
   assert.equal(existsSync(prefsPath), false, 'test cleanup removes the UI preferences file');
   console.log(`[antigravity-sidecar-studio --test] ALL PASSED (${testSummary})`);
@@ -3993,6 +4159,7 @@ if (isMain) {
       __filename,
       join(__dirname, 'lib', 'security.mjs'),
       join(__dirname, 'lib', 'local-opener.mjs'),
+      join(__dirname, 'lib', 'quote-crop.mjs'),
       join(__dirname, 'lib', 'static-registry.mjs'),
       join(__dirname, 'lib', 'workspace.mjs'),
       join(__dirname, 'lib', 'office-converter.mjs'),

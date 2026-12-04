@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { dirname, extname, isAbsolute, join } from 'node:path';
+import { posix as posixPath, win32 as win32Path } from 'node:path';
 import { makeHttpError } from './security.mjs';
 
 export const BLOCKED_LOCAL_OPEN_EXTS = new Set([
@@ -75,19 +75,22 @@ const WIN_SHELL_OPEN_SCRIPT = [
 
 const WIN_SHELL_OPEN_ENCODED = Buffer.from(WIN_SHELL_OPEN_SCRIPT, 'utf16le').toString('base64');
 
+const WIN_BACKSLASH_ABS_RE = /^(?:[a-zA-Z]:\\|\\\\[^\\]+\\[^\\]+)/;
+
 /**
  * Validate that the target path is safe to launch with the local OS default application.
  */
-export function assertSafeLocalOpenTarget(targetPath) {
-  if (
-    typeof targetPath !== 'string' ||
-    !targetPath.trim() ||
-    targetPath.includes('\0') ||
-    !isAbsolute(targetPath)
-  ) {
+export function assertSafeLocalOpenTarget(targetPath, { platform } = {}) {
+  if (typeof targetPath !== 'string' || !targetPath.trim() || targetPath.includes('\0')) {
     throw makeHttpError(400, 'Invalid local file path');
   }
-  const ext = extname(targetPath).toLowerCase();
+  const useWin =
+    platform === 'win32' || (platform === undefined && WIN_BACKSLASH_ABS_RE.test(targetPath));
+  const pathLib = useWin ? win32Path : posixPath;
+  if (!pathLib.isAbsolute(targetPath)) {
+    throw makeHttpError(400, 'Invalid local file path');
+  }
+  const ext = pathLib.extname(targetPath).toLowerCase();
   if (ext && BLOCKED_LOCAL_OPEN_EXTS.has(ext)) {
     throw makeHttpError(403, `出于安全限制，不支持直接通过本地默认应用运行此类文件 (${ext})`);
   }
@@ -98,10 +101,10 @@ export function assertSafeLocalOpenTarget(targetPath) {
  * Build the OS-specific command and environment to open a file with its default app.
  */
 export function buildLocalOpenCommand(targetPath, { platform = process.platform, env = process.env } = {}) {
-  assertSafeLocalOpenTarget(targetPath);
+  assertSafeLocalOpenTarget(targetPath, { platform });
 
   if (platform === 'win32') {
-    const sysPs = join(
+    const sysPs = win32Path.join(
       env.SystemRoot || 'C:\\Windows',
       'System32',
       'WindowsPowerShell',
@@ -116,7 +119,7 @@ export function buildLocalOpenCommand(targetPath, { platform = process.platform,
       env: {
         ...env,
         SIDECAR_OPEN_TARGET: targetPath,
-        SIDECAR_OPEN_WORKDIR: dirname(targetPath),
+        SIDECAR_OPEN_WORKDIR: win32Path.dirname(targetPath),
       },
       detached: false,
       waitMode: 'exit',

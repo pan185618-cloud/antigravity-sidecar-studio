@@ -28,6 +28,13 @@
     extraToolbarRight = null,
     registerCleanup = null,
     isStale = null,
+    file = null,
+    conversationId = '',
+    getConversationId = null,
+    getWorkspaceGen = null,
+    onQuoteRequest = null,
+    onOpenCropInCanvas = null,
+    showToast = null,
   }) {
     const pdfjs = getPdfJs();
     let destroyed = false;
@@ -39,6 +46,7 @@
     let keyHandler = null;
     let resizeTimer = null;
     let resizeObserver = null;
+    let regionQuoteCtrl = null;
     const activeRenderTasks = new Set();
     const activeTextLayers = new Set();
 
@@ -66,6 +74,7 @@
       resizeObserver?.disconnect();
       observer?.disconnect();
       if (keyHandler) global.removeEventListener('keydown', keyHandler);
+      regionQuoteCtrl?.destroy?.();
       cancelActiveTasks();
       loadingTask?.destroy?.().catch(() => {});
       pdfDoc?.destroy?.().catch(() => {});
@@ -199,6 +208,22 @@
       slideModeBtn.className = `ws-chip-btn ${slideContinuous ? 'is-active' : ''}`;
       slideModeBtn.textContent = slideContinuous ? t('pdf.singlePage') : t('pdf.continuous');
       leftGroup.appendChild(slideModeBtn);
+    }
+
+    regionQuoteCtrl =
+      global.WSDocFigureQuote?.createPdfRegionQuoteController({
+        stageEl,
+        file,
+        conversationId,
+        getConversationId,
+        getWorkspaceGen,
+        onQuoteRequest,
+        onOpenCropInCanvas,
+        showToast,
+        isDead: checkDead,
+      }) || null;
+    if (regionQuoteCtrl?.buttonEl) {
+      leftGroup.appendChild(regionQuoteCtrl.buttonEl);
     }
 
     toolbarEl.appendChild(leftGroup);
@@ -474,6 +499,7 @@
         const scale = computeScaleForBox(vp1, slideStageEl);
         zoomLabelBtn.textContent =
           zoomMode === 'fit' ? t('viewer.fitPercent', { percent: Math.round(scale * 100) }) : `${Math.round(scale * 100)}%`;
+        slideBox.dataset.pageNumber = String(currentPage);
         await renderPageIntoBox(currentPage, slideBox, scale);
         if (checkDead()) return;
         for (const tc of thumbCanvases) {
@@ -534,6 +560,7 @@
       } else {
         await renderDocumentOrContinuous();
       }
+      regionQuoteCtrl?.syncView?.();
     }
 
     prevBtn.addEventListener('click', () => goToPage(currentPage - 1));
@@ -660,6 +687,13 @@
       prevState,
       registerCleanup,
       isStale,
+      file,
+      conversationId,
+      getConversationId: ctx.getConversationId,
+      getWorkspaceGen: ctx.getWorkspaceGen,
+      onQuoteRequest: ctx.onQuoteRequest,
+      onOpenCropInCanvas: ctx.onOpenCropInCanvas,
+      showToast: ctx.showToast,
     });
   }
 

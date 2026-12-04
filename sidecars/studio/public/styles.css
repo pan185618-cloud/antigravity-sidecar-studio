@@ -3703,3 +3703,78 @@ td.ws-pptx-editable:focus {
     gap: 5px;
   }
 }
+
+/* Document Figure & PDF Region Quote */
+.ws-quote-img-wrap {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.ws-quote-img-wrap img {
+  display: block;
+  max-height: 180px;
+  max-width: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-bg);
+  padding: 4px;
+}
+.ws-modal-footer #quoteOpenCanvasBtn {
+  margin-right: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.ws-docx-fig-bar {
+  position: fixed;
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border-radius: 7px;
+  background: var(--ws-surface, rgba(15, 23, 42, 0.92));
+  border: 1px solid var(--ws-border);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+  backdrop-filter: blur(8px);
+}
+.ws-docx-fig-bar.is-hidden { display: none !important; }
+.ws-docx-fig-bar.is-busy { opacity: 0.6; pointer-events: none; cursor: wait; }
+.ws-docx-fig-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ws-text, var(--ws-fg));
+  font-size: 11px;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.ws-docx-fig-btn:hover:not(:disabled) {
+  background: var(--ws-primary-soft, rgba(59, 130, 246, 0.16));
+  border-color: color-mix(in srgb, var(--ws-accent, var(--ws-primary, #3b82f6)) 36%, transparent);
+  color: var(--ws-accent, var(--ws-primary, #3b82f6));
+}
+.ws-docx-fig-btn:disabled { opacity: 0.55; cursor: wait; }
+img.is-ws-fig-hovered {
+  outline: 2px solid var(--ws-accent, var(--ws-primary, #3b82f6));
+  outline-offset: 2px;
+}
+.is-pdf-crop-mode .page { cursor: crosshair !important; position: relative; }
+.is-pdf-crop-mode .page .textLayer { pointer-events: none !important; user-select: none !important; }
+.ws-pdf-crop-rect {
+  position: absolute;
+  border: 1.5px solid var(--ws-accent, var(--ws-primary, #3b82f6));
+  background: rgba(59, 130, 246, 0.16);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+  border-radius: 3px;
+  pointer-events: none;
+  z-index: 30;
+}

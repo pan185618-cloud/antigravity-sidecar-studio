@@ -93,6 +93,7 @@
     previewStatSeq: null,
     statPollInFlight: false,
     localOpenInFlight: false,
+    revealInFlight: false,
     pollTimers: [],
     producedDocs: [],
     producedOnlyDocs: true,
@@ -682,7 +683,23 @@
       row.appendChild(sub);
     }
 
-    if (!item.isDir) {
+    if (item.isDir) {
+      const actions = document.createElement('div');
+      actions.className = 'ws-tree-row-actions';
+
+      const btnRevealDir = document.createElement('button');
+      btnRevealDir.type = 'button';
+      btnRevealDir.className = 'ws-tree-mini-btn';
+      btnRevealDir.textContent = getRevealShortLabel();
+      btnRevealDir.title = t('menu.openInManager', { manager: getFileManagerName() });
+      btnRevealDir.addEventListener('click', (e) => {
+        e.stopPropagation();
+        revealInFileManager(item, btnRevealDir);
+      });
+
+      actions.appendChild(btnRevealDir);
+      row.appendChild(actions);
+    } else {
       const actions = document.createElement('div');
       actions.className = 'ws-tree-row-actions';
 
@@ -731,7 +748,6 @@
 
     row.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      if (item.isDir) return;
       showContextMenu(e.clientX, e.clientY, item);
     });
 
@@ -748,20 +764,30 @@
     }
   }
 
+  function syncProjectFolderButtons() {
+    const hasRoot = Boolean(state.activeRoot);
+    $('openRootFolderBtn')?.classList.toggle('is-hidden', !hasRoot);
+    $('openProjectFolderBtn')?.classList.toggle('is-hidden', !hasRoot);
+  }
+
   async function renderTree() {
     const container = $('treeContainer');
     container.innerHTML = '';
+    const metaTextEl = $('treeRootMetaText') || $('treeRootMeta');
 
     if (!state.activeRoot) {
-      $('treeRootMeta').textContent = t('tree.noWorkspace');
+      if (metaTextEl) metaTextEl.textContent = t('tree.noWorkspace');
+      $('treeRootMeta')?.removeAttribute('title');
+      syncProjectFolderButtons();
       container.innerHTML =
         `<div class="ws-tree-empty">${escapeHtml(t('tree.noWorkspaceHelp'))}</div>`;
       return;
     }
 
     const rootObj = state.roots.find((r) => r.path === state.activeRoot);
-    $('treeRootMeta').textContent = t('tree.root', { name: rootObj?.name || state.activeRoot });
-    $('treeRootMeta').title = state.activeRoot;
+    if (metaTextEl) metaTextEl.textContent = t('tree.root', { name: rootObj?.name || state.activeRoot });
+    if ($('treeRootMeta')) $('treeRootMeta').title = state.activeRoot;
+    syncProjectFolderButtons();
 
     if (state.searchQuery) {
       try {
@@ -870,9 +896,20 @@
     closeStagedPopover();
     closeAppearancePopover();
     const menu = $('treeContextMenu');
+    const isDir = Boolean(item?.isDir);
+    menu.querySelector('[data-action="preview"]')?.classList.toggle('is-hidden', isDir);
+    menu.querySelector('[data-action="native"]')?.classList.toggle('is-hidden', isDir);
+    const revealLabelEl = $('treeCtxRevealLabel');
+    if (revealLabelEl) {
+      revealLabelEl.textContent = isDir
+        ? t('menu.openInManager', { manager: getFileManagerName() })
+        : t('menu.revealInManager', { manager: getFileManagerName() });
+    }
     motionOpen(menu);
-    const maxX = global.innerWidth - 205;
-    const maxY = global.innerHeight - 175;
+    const mw = menu.offsetWidth || 205;
+    const mh = menu.offsetHeight || 200;
+    const maxX = Math.max(6, global.innerWidth - mw - 6);
+    const maxY = Math.max(6, global.innerHeight - mh - 6);
     menu.style.left = `${Math.max(6, Math.min(x, maxX))}px`;
     menu.style.top = `${Math.max(6, Math.min(y, maxY))}px`;
   }
@@ -901,6 +938,8 @@
       await openFilePreview(item);
     } else if (act === 'native') {
       openInNativeTab(item);
+    } else if (act === 'reveal') {
+      await revealInFileManager(item);
     } else if (act === 'copy-rel') {
       await copyText(item.relPath || item.name, t('tree.copiedRelative'));
     } else if (act === 'copy-abs') {
@@ -985,6 +1024,121 @@
       if (triggerBtn && triggerBtn !== $('previewOpenLocalBtn')) triggerBtn.disabled = false;
       syncPreviewAccessUi(state.activeFile);
     }
+  }
+
+  function getHostPlatform() {
+    const serverPlatform = state.healthSnapshot?.platform;
+    if (serverPlatform) return serverPlatform;
+    const ua = navigator.platform || navigator.userAgent || '';
+    if (/mac/i.test(ua)) return 'darwin';
+    if (/win/i.test(ua)) return 'win32';
+    return 'linux';
+  }
+
+  function getFileManagerName() {
+    const plat = getHostPlatform();
+    if (plat === 'darwin') return t('reveal.managerMac');
+    if (plat === 'win32') return t('reveal.managerWin');
+    return t('reveal.managerLinux');
+  }
+
+  function getRevealButtonLabel() {
+    const plat = getHostPlatform();
+    if (plat === 'darwin') return t('reveal.btnMac');
+    if (plat === 'win32') return t('reveal.btnWin');
+    return t('reveal.btnLinux');
+  }
+
+  function getRevealShortLabel() {
+    const plat = getHostPlatform();
+    if (plat === 'darwin') return t('reveal.shortMac');
+    if (plat === 'win32') return t('reveal.shortWin');
+    return t('reveal.shortLinux');
+  }
+
+  function syncRevealUiLabels() {
+    const manager = getFileManagerName();
+    const projectTitle = t('reveal.openProjectTitle', { manager });
+    for (const id of ['openProjectFolderBtn', 'openRootFolderBtn']) {
+      const btn = $(id);
+      if (btn) {
+        btn.title = projectTitle;
+        btn.setAttribute('aria-label', projectTitle);
+      }
+    }
+    const previewRevealBtn = $('previewRevealBtn');
+    if (previewRevealBtn) {
+      previewRevealBtn.textContent = getRevealButtonLabel();
+      if (!previewRevealBtn.disabled) {
+        previewRevealBtn.title = t('reveal.titleFile', { manager });
+      }
+    }
+    const tabCtxRevealLabel = $('tabCtxRevealLabel');
+    if (tabCtxRevealLabel) {
+      tabCtxRevealLabel.textContent = t('menu.revealInManager', { manager });
+    }
+  }
+
+  async function revealInFileManager(target, triggerBtn = null) {
+    const item = typeof target === 'string' ? { path: target, isDir: false } : target;
+    const targetPath = item?.path;
+    if (!targetPath || item?.canOpenLocal === false) return false;
+    if (state.revealInFlight) return false;
+    state.revealInFlight = true;
+    if (triggerBtn) triggerBtn.disabled = true;
+
+    const manager = getFileManagerName();
+    const displayName = item?.name || targetPath.split(/[\\/]/).filter(Boolean).pop() || targetPath;
+
+    try {
+      const res = await apiFetch('/api/file/reveal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          path: targetPath,
+          conversationId: state.conversationId,
+          workspaceGen: state.workspaceGen,
+        }),
+      });
+      let resData = null;
+      try {
+        resData = await res.json();
+      } catch {}
+      if (!res.ok || !resData?.success) {
+        const errMsg = resData?.error || `HTTP ${res.status}`;
+        showToast(t('reveal.failed', { manager, error: errMsg }), 3000);
+        return false;
+      }
+      const openedFolder = resData.mode === 'open-folder' || Boolean(resData.isDir ?? item?.isDir);
+      showToast(
+        t(openedFolder ? 'reveal.folderOpened' : 'reveal.revealed', {
+          manager,
+          name: displayName,
+        }),
+        2000
+      );
+      return true;
+    } catch (err) {
+      showToast(t('reveal.failed', { manager, error: err?.message || String(err) }), 3000);
+      return false;
+    } finally {
+      state.revealInFlight = false;
+      if (triggerBtn && triggerBtn !== $('previewRevealBtn')) triggerBtn.disabled = false;
+      syncPreviewAccessUi(state.activeFile);
+    }
+  }
+
+  async function openActiveProjectFolder(triggerBtn = null) {
+    if (!state.activeRoot) return false;
+    const rootObj = state.roots.find((r) => pathKey(r.path) === pathKey(state.activeRoot));
+    return revealInFileManager(
+      {
+        path: state.activeRoot,
+        name: rootObj?.name || state.activeRoot,
+        isDir: true,
+      },
+      triggerBtn
+    );
   }
 
   async function sendToAgent(message) {
@@ -1108,6 +1262,16 @@
         ? t('preview.openLocalUnavailable')
         : t('preview.openLocalTitle');
     }
+    const revealBtn = $('previewRevealBtn');
+    if (revealBtn) {
+      const blockedReveal = file?.canOpenLocal === false;
+      revealBtn.disabled = blockedReveal || state.revealInFlight;
+      revealBtn.textContent = getRevealButtonLabel();
+      revealBtn.title = blockedReveal
+        ? t('preview.revealUnavailable', { manager: getFileManagerName() })
+        : t('reveal.titleFile', { manager: getFileManagerName() });
+    }
+    syncRevealUiLabels();
   }
 
   function isRequestableExternalPreviewError(err, file) {
@@ -1680,6 +1844,15 @@
   });
   $('previewOpenLocalBtn')?.addEventListener('click', (e) => {
     openInLocalApp(state.activeFile, e.currentTarget);
+  });
+  $('previewRevealBtn')?.addEventListener('click', (e) => {
+    revealInFileManager(state.activeFile, e.currentTarget);
+  });
+  $('openProjectFolderBtn')?.addEventListener('click', (e) => {
+    openActiveProjectFolder(e.currentTarget);
+  });
+  $('openRootFolderBtn')?.addEventListener('click', (e) => {
+    openActiveProjectFolder(e.currentTarget);
   });
   $('previewSendPathBtn').addEventListener('click', () => {
     if (state.activeFile) sendFilePathToAgent(state.activeFile);
@@ -2595,6 +2768,9 @@
     const docKey = pathKey(doc.path);
     const idx = docs.findIndex((d) => pathKey(d.path) === docKey);
 
+    const btnReveal = menu.querySelector('[data-tab-action="reveal"]');
+    if (btnReveal) btnReveal.disabled = doc.canOpenLocal === false;
+    syncRevealUiLabels();
     const btnOthers = menu.querySelector('[data-tab-action="close-others"]');
     const btnRight = menu.querySelector('[data-tab-action="close-right"]');
     const btnAll = menu.querySelector('[data-tab-action="close-all"]');
@@ -2619,6 +2795,8 @@
     motionClose($('tabContextMenu'));
     if (act === 'locate-tree') {
       await revealFileInTree(doc);
+    } else if (act === 'reveal') {
+      await revealInFileManager(doc);
     } else if (act === 'close-self') {
       await closeTab(doc);
     } else if (act === 'close-others') {
@@ -3728,11 +3906,14 @@
 
   // ---------- Bootstrap ----------
   (async function bootstrap() {
+    syncRevealUiLabels();
+    syncProjectFolderButtons();
     loadStagedComments();
     state.prefsHydrationPromise = hydrateAppearanceFromServer();
     try {
       const health = await getJson('/api/health');
       state.healthSnapshot = health;
+      syncRevealUiLabels();
       state.capabilities = health.converters || {};
       state.bootId = health.bootId || '';
       if (Number.isFinite(health?.generation)) {

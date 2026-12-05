@@ -35,6 +35,22 @@ export const BLOCKED_LOCAL_OPEN_EXTS = new Set([
 
 const MAX_STDIO_BYTES = 8192;
 
+export const MAC_PACKAGE_EXTS = new Set([
+  '.app',
+  '.pkg',
+  '.mpkg',
+  '.bundle',
+  '.prefpane',
+  '.framework',
+  '.kext',
+  '.plugin',
+  '.qlgenerator',
+  '.saver',
+  '.wdgt',
+  '.xpc',
+  '.appex',
+]);
+
 const WIN_SHELL_OPEN_SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)',
@@ -75,12 +91,35 @@ const WIN_SHELL_OPEN_SCRIPT = [
 
 const WIN_SHELL_OPEN_ENCODED = Buffer.from(WIN_SHELL_OPEN_SCRIPT, 'utf16le').toString('base64');
 
+const WIN_REVEAL_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  '[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)',
+  '$target = $env:SIDECAR_REVEAL_TARGET',
+  '$isDir = $env:SIDECAR_REVEAL_IS_DIR',
+  "$sysRoot = if ($env:SystemRoot) { $env:SystemRoot } else { 'C:\\Windows' }",
+  "$explorer = Join-Path $sysRoot 'explorer.exe'",
+  '$psi = New-Object System.Diagnostics.ProcessStartInfo',
+  '$psi.FileName = $explorer',
+  '$psi.UseShellExecute = $false',
+  "if ($isDir -eq '1') {",
+  '  $psi.Arguments = \'"\' + $target + \'"\'',
+  '} else {',
+  '  $psi.Arguments = \'/select,"\' + $target + \'"\'',
+  '}',
+  'try {',
+  '  $proc = [System.Diagnostics.Process]::Start($psi)',
+  '  if ($proc) { $proc.Dispose() }',
+  '} catch {',
+  '  [Console]::Error.WriteLine($_.Exception.Message)',
+  '  exit 1',
+  '}',
+].join('\n');
+
+const WIN_REVEAL_ENCODED = Buffer.from(WIN_REVEAL_SCRIPT, 'utf16le').toString('base64');
+
 const WIN_BACKSLASH_ABS_RE = /^(?:[a-zA-Z]:\\|\\\\[^\\]+\\[^\\]+)/;
 
-/**
- * Validate that the target path is safe to launch with the local OS default application.
- */
-export function assertSafeLocalOpenTarget(targetPath, { platform } = {}) {
+function resolvePathValidation(targetPath, { platform } = {}) {
   if (typeof targetPath !== 'string' || !targetPath.trim() || targetPath.includes('\0')) {
     throw makeHttpError(400, 'Invalid local file path');
   }
@@ -90,11 +129,45 @@ export function assertSafeLocalOpenTarget(targetPath, { platform } = {}) {
   if (!pathLib.isAbsolute(targetPath)) {
     throw makeHttpError(400, 'Invalid local file path');
   }
+  return { useWin, pathLib };
+}
+
+/**
+ * Validate that the target path is safe to launch with the local OS default application.
+ */
+export function assertSafeLocalOpenTarget(targetPath, { platform } = {}) {
+  const { pathLib } = resolvePathValidation(targetPath, { platform });
   const ext = pathLib.extname(targetPath).toLowerCase();
   if (ext && BLOCKED_LOCAL_OPEN_EXTS.has(ext)) {
     throw makeHttpError(403, `出于安全限制，不支持直接通过本地默认应用运行此类文件 (${ext})`);
   }
   return targetPath;
+}
+
+/**
+ * Validate that the target path is safe to reveal or open in the OS file manager.
+ */
+export function assertSafeRevealTarget(targetPath, { platform } = {}) {
+  const { useWin } = resolvePathValidation(targetPath, { platform });
+  if (useWin && targetPath.includes('"')) {
+    throw makeHttpError(400, 'Invalid local file path');
+  }
+  return targetPath;
+}
+
+function resolveWinPowerShellCommand(platform, env) {
+  const sysPs = win32Path.join(
+    env.SystemRoot || 'C:\\Windows',
+    'System32',
+    'WindowsPowerShell',
+    'v1.0',
+    'powershell.exe'
+  );
+  return platform === process.platform && !existsSync(sysPs) ? 'powershell.exe' : sysPs;
+}
+
+function resolveMacOpenCommand(platform) {
+  return platform === process.platform && !existsSync('/usr/bin/open') ? 'open' : '/usr/bin/open';
 }
 
 /**
@@ -104,17 +177,8 @@ export function buildLocalOpenCommand(targetPath, { platform = process.platform,
   assertSafeLocalOpenTarget(targetPath, { platform });
 
   if (platform === 'win32') {
-    const sysPs = win32Path.join(
-      env.SystemRoot || 'C:\\Windows',
-      'System32',
-      'WindowsPowerShell',
-      'v1.0',
-      'powershell.exe'
-    );
-    const command =
-      platform === process.platform && !existsSync(sysPs) ? 'powershell.exe' : sysPs;
     return {
-      command,
+      command: resolveWinPowerShellCommand(platform, env),
       args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', WIN_SHELL_OPEN_ENCODED],
       env: {
         ...env,
@@ -127,9 +191,8 @@ export function buildLocalOpenCommand(targetPath, { platform = process.platform,
   }
 
   if (platform === 'darwin') {
-    const command = platform === process.platform && !existsSync('/usr/bin/open') ? 'open' : '/usr/bin/open';
     return {
-      command,
+      command: resolveMacOpenCommand(platform),
       args: [targetPath],
       env: { ...env },
       detached: false,
@@ -146,6 +209,54 @@ export function buildLocalOpenCommand(targetPath, { platform = process.platform,
   };
 }
 
+/**
+ * Build the OS-specific command and environment to reveal a file or open a folder in the file manager.
+ */
+export function buildRevealCommand(
+  targetPath,
+  { isDir = false, platform = process.platform, env = process.env } = {}
+) {
+  assertSafeRevealTarget(targetPath, { platform });
+
+  if (platform === 'win32') {
+    return {
+      command: resolveWinPowerShellCommand(platform, env),
+      args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', WIN_REVEAL_ENCODED],
+      env: {
+        ...env,
+        SIDECAR_REVEAL_TARGET: targetPath,
+        SIDECAR_REVEAL_IS_DIR: isDir ? '1' : '0',
+      },
+      detached: false,
+      waitMode: 'exit',
+      mode: isDir ? 'open-folder' : 'reveal',
+    };
+  }
+
+  if (platform === 'darwin') {
+    const ext = posixPath.extname(targetPath).toLowerCase();
+    const openAsFolder = Boolean(isDir) && !MAC_PACKAGE_EXTS.has(ext);
+    return {
+      command: resolveMacOpenCommand(platform),
+      args: openAsFolder ? [targetPath] : ['-R', targetPath],
+      env: { ...env },
+      detached: false,
+      waitMode: 'exit',
+      mode: openAsFolder ? 'open-folder' : 'reveal',
+    };
+  }
+
+  const openTarget = isDir ? targetPath : posixPath.dirname(targetPath);
+  return {
+    command: 'xdg-open',
+    args: [openTarget],
+    env: { ...env },
+    detached: true,
+    waitMode: 'grace',
+    mode: isDir ? 'open-folder' : 'reveal',
+  };
+}
+
 function appendBounded(current, chunk) {
   if (Buffer.byteLength(current, 'utf8') >= MAX_STDIO_BYTES) return current;
   const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
@@ -153,21 +264,17 @@ function appendBounded(current, chunk) {
   return Buffer.byteLength(next, 'utf8') > MAX_STDIO_BYTES ? next.slice(0, MAX_STDIO_BYTES) : next;
 }
 
-/**
- * Open a validated file path using the local OS default application without shell interpolation.
- */
-export function openFileWithDefaultApp(
-  targetPath,
+function runLocalProcessPlan(
+  plan,
   {
-    platform = process.platform,
-    env = process.env,
     timeoutMs = 10000,
     graceMs = 800,
     spawnFn = spawn,
+    timeoutErrorMessage = '使用本机默认应用打开超时',
+    failurePrefix = '本地默认应用启动失败',
+    resolveMode = (stdout) => (stdout.includes('OPEN_AS') ? 'open-with' : 'default'),
   } = {}
 ) {
-  const plan = buildLocalOpenCommand(targetPath, { platform, env });
-
   return new Promise((resolvePromise, rejectPromise) => {
     let settled = false;
     let timeoutTimer = null;
@@ -243,7 +350,7 @@ export function openFileWithDefaultApp(
       try {
         child?.kill?.();
       } catch {}
-      rejectOnce(new Error('使用本机默认应用打开超时'));
+      rejectOnce(new Error(timeoutErrorMessage));
     }, timeoutMs);
 
     child.on('error', (err) => {
@@ -259,7 +366,7 @@ export function openFileWithDefaultApp(
         try {
           child?.unref?.();
         } catch {}
-        resolveOnce({ launched: true, mode: 'default' });
+        resolveOnce({ launched: true, mode: resolveMode('') });
       }, graceMs);
     }
 
@@ -268,11 +375,11 @@ export function openFileWithDefaultApp(
         if (code === 0) {
           resolveOnce({
             launched: true,
-            mode: stdout.includes('OPEN_AS') ? 'open-with' : 'default',
+            mode: resolveMode(stdout),
           });
         } else {
           const msg = stderr.trim();
-          rejectOnce(new Error(msg || `本地默认应用启动失败 (code=${code ?? signal})`));
+          rejectOnce(new Error(msg || `${failurePrefix} (code=${code ?? signal})`));
         }
       };
 
@@ -285,5 +392,54 @@ export function openFileWithDefaultApp(
       // Briefly drain buffered pipe data after process exit, then destroy any inherited FDs.
       drainTimer = setTimeout(finishOnExit, 30);
     });
+  });
+}
+
+/**
+ * Open a validated file path using the local OS default application without shell interpolation.
+ */
+export function openFileWithDefaultApp(
+  targetPath,
+  {
+    platform = process.platform,
+    env = process.env,
+    timeoutMs = 10000,
+    graceMs = 800,
+    spawnFn = spawn,
+  } = {}
+) {
+  const plan = buildLocalOpenCommand(targetPath, { platform, env });
+  return runLocalProcessPlan(plan, {
+    timeoutMs,
+    graceMs,
+    spawnFn,
+    timeoutErrorMessage: '使用本机默认应用打开超时',
+    failurePrefix: '本地默认应用启动失败',
+    resolveMode: (stdout) => (stdout.includes('OPEN_AS') ? 'open-with' : 'default'),
+  });
+}
+
+/**
+ * Reveal a validated file or open a validated directory in the local OS file manager.
+ */
+export function revealPathInFileManager(
+  targetPath,
+  {
+    isDir = false,
+    platform = process.platform,
+    env = process.env,
+    timeoutMs = 10000,
+    graceMs = 800,
+    spawnFn = spawn,
+  } = {}
+) {
+  const plan = buildRevealCommand(targetPath, { isDir, platform, env });
+  return runLocalProcessPlan(plan, {
+    timeoutMs,
+    graceMs,
+    spawnFn,
+    timeoutErrorMessage: '打开文件管理器超时',
+    failurePrefix: '打开文件管理器失败',
+    resolveMode: () => plan.mode,
   });
 }

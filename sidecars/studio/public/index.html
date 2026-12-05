@@ -127,6 +127,9 @@
           <span id="stagedCommentsCount" class="ws-badge">0</span>
         </button>
         <select id="rootSelector" class="ws-select is-hidden" title="切换工作区根目录" data-i18n-title="tree.switchRoot" aria-label="切换工作区根目录" data-i18n-aria-label="tree.switchRoot"></select>
+        <button id="openProjectFolderBtn" class="ws-icon-btn is-hidden" type="button" title="在访达中打开当前项目文件夹" aria-label="在访达中打开当前项目文件夹">
+          <span class="ws-chip-icon" data-ws-icon="ui-folder-open" data-size="14"></span>
+        </button>
         <button id="appearanceBtn" class="ws-icon-btn ws-appearance-btn" type="button" title="外观与语言" data-i18n-title="appearance.title" aria-label="外观与语言" data-i18n-aria-label="appearance.title" aria-controls="appearancePopover" aria-haspopup="dialog" aria-expanded="false">
           <span class="ws-chip-icon" data-ws-icon="ui-appearance" data-size="14"></span>
         </button>
@@ -202,7 +205,12 @@
           </button>
         </div>
 
-        <div id="treeRootMeta" class="ws-tree-meta" data-i18n="tree.waiting">正在等待工作区同步...</div>
+        <div id="treeRootMeta" class="ws-tree-meta">
+          <span id="treeRootMetaText" class="ws-tree-meta-text" data-i18n="tree.waiting">正在等待工作区同步...</span>
+          <button id="openRootFolderBtn" class="ws-icon-btn ws-tree-meta-btn is-hidden" type="button" title="在访达中打开当前项目文件夹" aria-label="在访达中打开当前项目文件夹">
+            <span data-ws-icon="ui-folder-open" data-size="13"></span>
+          </button>
+        </div>
 
         <div id="treeContainer" class="ws-tree-list" role="tree"></div>
       </aside>
@@ -232,6 +240,7 @@
             </button>
             <button id="previewLocateTreeBtn" class="ws-btn-ghost" type="button" title="在左侧文件树中展开目录并高亮定位当前文件" data-i18n-title="preview.locateTitle" data-i18n="preview.locate">定位文件</button>
             <button id="previewOpenLocalBtn" class="ws-btn-ghost" type="button" title="使用本机的默认应用打开" data-i18n-title="preview.openLocalTitle" data-i18n="preview.openLocal">本地打开</button>
+            <button id="previewRevealBtn" class="ws-btn-ghost" type="button" title="在访达中显示当前文件">访达显示</button>
             <button id="previewSendPathBtn" class="ws-btn-ghost" type="button" title="将此文件路径发送给当前对话" data-i18n-title="preview.sendPathTitle" data-i18n="preview.sendPath">发路径</button>
           </div>
         </div>
@@ -291,6 +300,7 @@
     <div id="treeContextMenu" class="ws-context-menu is-hidden" role="menu">
       <button type="button" data-action="preview"><span data-ws-icon="ui-eye" data-size="14"></span><span data-i18n="menu.preview">在预览区打开</span></button>
       <button type="button" data-action="native"><span data-ws-icon="ui-external" data-size="14"></span><span data-i18n="menu.native">在 Antigravity 原生标签打开</span></button>
+      <button type="button" data-action="reveal"><span data-ws-icon="ui-folder-open" data-size="14"></span><span id="treeCtxRevealLabel">在访达中显示</span></button>
       <hr>
       <button type="button" data-action="copy-rel"><span data-ws-icon="ui-copy" data-size="14"></span><span data-i18n="menu.copyRelative">复制相对路径</span></button>
       <button type="button" data-action="copy-abs"><span data-ws-icon="ui-copy" data-size="14"></span><span data-i18n="menu.copyAbsolute">复制绝对路径</span></button>
@@ -300,6 +310,7 @@
     <!-- 标签栏右键快捷菜单 -->
     <div id="tabContextMenu" class="ws-context-menu is-hidden" role="menu">
       <button type="button" data-tab-action="locate-tree"><span data-ws-icon="ui-search" data-size="14"></span><span data-i18n="menu.locate">在文件树中定位</span></button>
+      <button type="button" data-tab-action="reveal"><span data-ws-icon="ui-folder-open" data-size="14"></span><span id="tabCtxRevealLabel">在访达中显示</span></button>
       <hr>
       <button type="button" data-tab-action="close-self"><span data-ws-icon="ui-close" data-size="14"></span><span data-i18n="menu.closeTab">关闭此标签</span></button>
       <button type="button" data-tab-action="close-others"><span data-ws-icon="ui-close" data-size="14"></span><span data-i18n="menu.closeOthers">关闭其他标签</span></button>

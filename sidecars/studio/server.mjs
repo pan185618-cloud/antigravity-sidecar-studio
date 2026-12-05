@@ -35,8 +35,11 @@ import { deflateRawSync } from 'node:zlib';
 
 import {
   assertSafeLocalOpenTarget,
+  assertSafeRevealTarget,
   buildLocalOpenCommand,
+  buildRevealCommand,
   openFileWithDefaultApp,
+  revealPathInFileManager,
 } from './lib/local-opener.mjs';
 import { OfficeConverter } from './lib/office-converter.mjs';
 import { saveQuoteCrop } from './lib/quote-crop.mjs';
@@ -245,6 +248,7 @@ export function createStudioServer({
   prepareForSelfUpdate,
   onRestart,
   openLocalFile = openFileWithDefaultApp,
+  revealLocalPath = revealPathInFileManager,
 } = {}) {
   const app = new SidecarApp();
   const security = new SecurityManager();
@@ -1093,6 +1097,42 @@ export function createStudioServer({
     'POST'
   );
 
+  // POST /api/file/reveal
+  app.api(
+    '/api/file/reveal',
+    async (data) => {
+      try {
+        assertWorkspaceGen(data);
+        const convId = effectiveConvId(data?.conversationId);
+        const target = security.assertAllowedPath(data?.path || '', {
+          appDataDir,
+          convId,
+          mustExist: true,
+          expectFile: false,
+          expectDir: false,
+          allowBrain: true,
+          allowBrainSystemGenerated: false,
+        });
+        const st = statSync(target);
+        if (!st.isFile() && !st.isDirectory()) {
+          throw makeHttpError(400, 'Expected a regular file or directory');
+        }
+        const isDir = st.isDirectory();
+        assertSafeRevealTarget(target);
+        const result = await revealLocalPath(target, { isDir });
+        return jsonResponse(ResponseClass, {
+          success: true,
+          path: target,
+          isDir,
+          mode: result?.mode || (isDir ? 'open-folder' : 'reveal'),
+        });
+      } catch (err) {
+        return handleApiError(ResponseClass, err);
+      }
+    },
+    'POST'
+  );
+
   const handleDocConvert = async (data) => {
     try {
       assertWorkspaceGen(data);
@@ -1472,6 +1512,8 @@ async function runSelfTests() {
   let openLocalMode = 'default';
   let openLocalError = null;
   const openLocalCalls = [];
+  let revealLocalError = null;
+  const revealLocalCalls = [];
 
   const studio = createStudioServer({
     SidecarApp,
@@ -1483,6 +1525,12 @@ async function runSelfTests() {
       openLocalCalls.push(targetPath);
       if (openLocalError) throw openLocalError;
       return { launched: true, mode: openLocalMode };
+    },
+    revealLocalPath: async (targetPath, opts = {}) => {
+      const isDir = Boolean(opts?.isDir);
+      revealLocalCalls.push({ path: targetPath, isDir });
+      if (revealLocalError) throw revealLocalError;
+      return { launched: true, mode: isDir ? 'open-folder' : 'reveal' };
     },
   });
 
@@ -3010,6 +3058,168 @@ async function runSelfTests() {
       assert.equal(rErrJson.success, false);
       assert.match(rErrJson.error, /模拟启动失败/);
       openLocalError = null;
+
+      // 11c. Reveal / open-folder unit tests & POST /api/file/reveal route checks
+      for (const badPath of ['', '   ', 'README.md', 'C:\\tmp\\bad\0.txt', 'C:\\tmp\\bad"quote.txt']) {
+        assert.throws(
+          () => assertSafeRevealTarget(badPath),
+          (err) => err?.status === 400
+        );
+      }
+      assert.equal(assertSafeRevealTarget('/tmp/has"quote.txt', { platform: 'darwin' }), '/tmp/has"quote.txt');
+
+      const macRevealFile = buildRevealCommand('/tmp/a & b.pdf', { isDir: false, platform: 'darwin', env: {} });
+      assert.equal(macRevealFile.command, '/usr/bin/open');
+      assert.deepEqual(macRevealFile.args, ['-R', '/tmp/a & b.pdf']);
+      assert.equal(macRevealFile.mode, 'reveal');
+
+      const macOpenFolder = buildRevealCommand('/tmp/project dir', { isDir: true, platform: 'darwin', env: {} });
+      assert.equal(macOpenFolder.command, '/usr/bin/open');
+      assert.deepEqual(macOpenFolder.args, ['/tmp/project dir']);
+      assert.equal(macOpenFolder.mode, 'open-folder');
+
+      const macRevealAppPkg = buildRevealCommand('/Applications/Demo.app', { isDir: true, platform: 'darwin', env: {} });
+      assert.equal(macRevealAppPkg.command, '/usr/bin/open');
+      assert.deepEqual(macRevealAppPkg.args, ['-R', '/Applications/Demo.app']);
+      assert.equal(macRevealAppPkg.mode, 'reveal');
+
+      const winRevealFile = buildRevealCommand(trickyWinPath, {
+        isDir: false,
+        platform: 'win32',
+        env: { SystemRoot: 'C:\\Windows' },
+      });
+      assert.equal(winRevealFile.env.SIDECAR_REVEAL_TARGET, trickyWinPath);
+      assert.equal(winRevealFile.env.SIDECAR_REVEAL_IS_DIR, '0');
+      assert.equal(winRevealFile.mode, 'reveal');
+      const winRevealEncIdx = winRevealFile.args.indexOf('-EncodedCommand');
+      assert.ok(winRevealEncIdx >= 0 && winRevealFile.args[winRevealEncIdx + 1]);
+      const decodedRevealScript = Buffer.from(winRevealFile.args[winRevealEncIdx + 1], 'base64').toString('utf16le');
+      assert.ok(decodedRevealScript.includes('explorer.exe'));
+      assert.ok(decodedRevealScript.includes('/select,'));
+
+      const winOpenFolder = buildRevealCommand('C:\\tmp\\project dir', {
+        isDir: true,
+        platform: 'win32',
+        env: { SystemRoot: 'C:\\Windows' },
+      });
+      assert.equal(winOpenFolder.env.SIDECAR_REVEAL_IS_DIR, '1');
+      assert.equal(winOpenFolder.mode, 'open-folder');
+
+      const linuxRevealFile = buildRevealCommand('/tmp/sub/report.md', { isDir: false, platform: 'linux', env: {} });
+      assert.equal(linuxRevealFile.command, 'xdg-open');
+      assert.deepEqual(linuxRevealFile.args, ['/tmp/sub']);
+      assert.equal(linuxRevealFile.detached, true);
+      assert.equal(linuxRevealFile.waitMode, 'grace');
+      assert.equal(linuxRevealFile.mode, 'reveal');
+
+      const linuxOpenFolder = buildRevealCommand('/tmp/sub', { isDir: true, platform: 'linux', env: {} });
+      assert.deepEqual(linuxOpenFolder.args, ['/tmp/sub']);
+      assert.equal(linuxOpenFolder.mode, 'open-folder');
+
+      const spawnedRevealChildren = [];
+      const makeRevealSpawner = (inlineJs) => (_cmd, _args, opts) => {
+        const child = spawn(process.execPath, ['-e', inlineJs], {
+          ...opts,
+          detached: false,
+          windowsHide: true,
+        });
+        spawnedRevealChildren.push(child);
+        return child;
+      };
+      try {
+        assert.deepEqual(
+          await revealPathInFileManager('/tmp/demo.md', {
+            isDir: false,
+            platform: 'darwin',
+            spawnFn: makeRevealSpawner('process.exit(0);'),
+          }),
+          { launched: true, mode: 'reveal' }
+        );
+        assert.deepEqual(
+          await revealPathInFileManager('/tmp/demo-dir', {
+            isDir: true,
+            platform: 'linux',
+            graceMs: 80,
+            spawnFn: makeRevealSpawner('setTimeout(() => process.exit(0), 5000);'),
+          }),
+          { launched: true, mode: 'open-folder' }
+        );
+        await assert.rejects(
+          revealPathInFileManager('/tmp/demo.md', {
+            isDir: false,
+            platform: 'darwin',
+            spawnFn: makeRevealSpawner("process.stderr.write('Finder failed\\n'); process.exit(1);"),
+          }),
+          /Finder failed/
+        );
+      } finally {
+        for (const c of spawnedRevealChildren) {
+          try {
+            if (!c.killed) c.kill();
+          } catch {}
+        }
+      }
+
+      const revealReq = (body = {}, auth = true, method = 'POST') =>
+        fetch(`${base}/api/file/reveal`, {
+          method,
+          headers: {
+            ...(method === 'POST' ? { 'Content-Type': 'application/json' } : {}),
+            ...(auth ? { 'X-Sidecar-Token': token } : {}),
+          },
+          ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
+        });
+
+      assert.equal((await revealReq({ path: sampleMd }, false)).status, 401, 'reveal requires token');
+      assert.equal((await revealReq({}, true, 'GET')).status, 405, 'reveal rejects GET');
+      assert.equal(
+        (await revealReq({ path: sampleMd, workspaceGen: curGen - 1 })).status,
+        409,
+        'reveal rejects stale workspaceGen'
+      );
+      assert.equal((await revealReq({ workspaceGen: curGen })).status, 400);
+      assert.equal(
+        (await revealReq({ path: join(wsDir, 'does-not-exist.md'), workspaceGen: curGen })).status,
+        404
+      );
+      assert.equal((await revealReq({ path: escapePath, workspaceGen: curGen })).status, 403);
+      assert.equal((await revealReq({ path: trPath, workspaceGen: curGen })).status, 403);
+      assert.equal((await revealReq({ path: otherConvImg, workspaceGen: curGen })).status, 403);
+      assert.equal(revealLocalCalls.length, 0, 'blocked reveal requests must never invoke revealLocalPath');
+
+      const subFolder = join(wsDir, 'sub-reveal-dir');
+      mkdirSync(subFolder, { recursive: true });
+      const openLocalCallsBeforeReveal = openLocalCalls.length;
+      const revealCases = [
+        { target: wsDir, isDir: true, mode: 'open-folder' },
+        { target: subFolder, isDir: true, mode: 'open-folder' },
+        { target: sampleMd, isDir: false, mode: 'reveal' },
+        { target: blockedBat, isDir: false, mode: 'reveal' },
+        { target: blockedExe, isDir: false, mode: 'reveal' },
+        { target: brainArtifact, isDir: false, mode: 'reveal' },
+      ];
+      for (const tc of revealCases) {
+        const rReveal = await revealReq({ path: tc.target, workspaceGen: curGen });
+        assert.equal(rReveal.status, 200);
+        const rJson = await rReveal.json();
+        assert.equal(rJson.success, true);
+        assert.equal(rJson.isDir, tc.isDir);
+        assert.equal(rJson.mode, tc.mode);
+        assert.equal(rJson.path, realpathSync(tc.target));
+      }
+      assert.equal(openLocalCalls.length, openLocalCallsBeforeReveal, 'reveal must never invoke openLocalFile');
+      assert.deepEqual(
+        revealLocalCalls,
+        revealCases.map((tc) => ({ path: realpathSync(tc.target), isDir: tc.isDir }))
+      );
+
+      revealLocalError = new Error('模拟访达打开失败');
+      const rRevealErr = await revealReq({ path: wsDir, workspaceGen: curGen });
+      assert.equal(rRevealErr.status, 500);
+      const rRevealErrJson = await rRevealErr.json();
+      assert.equal(rRevealErrJson.success, false);
+      assert.match(rRevealErrJson.error, /模拟访达打开失败/);
+      revealLocalError = null;
     }
 
     const overlappingWorkspace = studio.security.registerWorkspaceUris([pathToFileURL(appDataDir).href]);
@@ -3036,6 +3246,22 @@ async function runSelfTests() {
       deniedOpenLocalInOverlappingRoot.status,
       403,
       'open-local must also deny other conversations under overlapping workspace root'
+    );
+    const deniedRevealInOverlappingRoot = await fetch(`${base}/api/file/reveal`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Sidecar-Token': token,
+      },
+      body: JSON.stringify({
+        path: otherConvImg,
+        workspaceGen: overlappingWorkspace.generation,
+      }),
+    });
+    assert.equal(
+      deniedRevealInOverlappingRoot.status,
+      403,
+      'reveal must also deny other conversations under overlapping workspace root'
     );
 
     assert.equal(typeof healthJson.version, 'string', 'health exposes version');
@@ -3432,6 +3658,11 @@ async function runSelfTests() {
             conversationId: convB,
           });
           assert.equal(openLocal.status, 403, 'cross-conversation brain files cannot be opened locally');
+          const reveal = await globalPost('/api/file/reveal', {
+            path: targetPath,
+            conversationId: convB,
+          });
+          assert.equal(reveal.status, 403, 'cross-conversation brain files cannot be revealed');
         }
 
         const unauthenticatedGrant = await globalPost('/api/file/allow-preview', { path: externalMarkdown }, false);
@@ -3536,7 +3767,7 @@ async function runSelfTests() {
         assert.equal(externalStream.headers.get('x-file-access-scope'), 'external-preview');
         assert.deepEqual(Buffer.from(await externalStream.arrayBuffer()), videoBytes);
 
-        for (const pathname of ['/api/file/save', '/api/file/save-as', '/api/file/open-local']) {
+        for (const pathname of ['/api/file/save', '/api/file/save-as', '/api/file/open-local', '/api/file/reveal']) {
           const body = pathname === '/api/file/save'
             ? { path: externalMarkdown, content: 'write', encoding: 'utf8', baseMtimeMs: statSync(externalMarkdown).mtimeMs }
             : pathname === '/api/file/save-as'
@@ -3606,6 +3837,11 @@ async function runSelfTests() {
           conversationId: convB,
         });
         assert.equal(overlappingOpenLocal.status, 403);
+        const overlappingReveal = await globalPost('/api/file/reveal', {
+          path: convAFiles.artifact,
+          conversationId: convB,
+        });
+        assert.equal(overlappingReveal.status, 403);
       } finally {
         try {
           if (globalStudio) await globalStudio.close();

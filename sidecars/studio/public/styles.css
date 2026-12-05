@@ -816,13 +816,29 @@ input::placeholder, textarea::placeholder {
 }
 
 .ws-tree-meta {
-  padding: 4px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px 4px 10px;
   font-size: 11px;
   color: var(--ws-muted);
   border-bottom: 1px solid var(--ws-border);
+}
+
+.ws-tree-meta-text {
+  min-width: 0;
+  flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.ws-tree-meta-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
 }
 
 .ws-tree-list {

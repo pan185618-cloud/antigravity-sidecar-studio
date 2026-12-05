@@ -351,6 +351,10 @@
       <line x1="12" y1="7.4" x2="12" y2="11.1" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>
       <circle cx="12" cy="13.8" r="0.95" fill="currentColor"/>
     </symbol>
+    <symbol id="wsi-ui-folder-open" viewBox="0 0 24 24">
+      <path d="M3.2 6.8A2.2 2.2 0 0 1 5.4 4.6h3.8c.66 0 1.28.3 1.7.82l1.1 1.38h6.6a2.2 2.2 0 0 1 2.2 2.2v1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M3.2 10.6h16.6a1.5 1.5 0 0 1 1.46 1.84l-1.25 5.4a2 2 0 0 1-1.95 1.56H5.2a2 2 0 0 1-2-2v-6.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
   `;
 
   function ensureSprite() {

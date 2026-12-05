@@ -5,7 +5,12 @@ import { join, resolve } from 'node:path';
 
 import { makeHttpError } from './security.mjs';
 
-export const DEFAULT_UI_PREFS = Object.freeze({ skin: 'default', prismVariant: 'auto', motion: 'full' });
+export const DEFAULT_UI_PREFS = Object.freeze({
+  skin: 'default',
+  prismVariant: 'auto',
+  motion: 'full',
+  externalPreview: 'auto',
+});
 export const VALID_UI_SKINS = new Set(['default', 'prism']);
 export const VALID_PRISM_VARIANTS = new Set([
   'auto',
@@ -15,12 +20,14 @@ export const VALID_PRISM_VARIANTS = new Set([
   'warm-alabaster',
 ]);
 export const VALID_UI_MOTIONS = new Set(['full', 'reduced']);
-export const ALLOWED_UI_PREF_KEYS = new Set(['skin', 'prismVariant', 'motion']);
+export const VALID_EXTERNAL_PREVIEWS = new Set(['auto', 'confirm']);
+export const ALLOWED_UI_PREF_KEYS = new Set(['skin', 'prismVariant', 'motion', 'externalPreview']);
 
 const validValues = {
   skin: VALID_UI_SKINS,
   prismVariant: VALID_PRISM_VARIANTS,
   motion: VALID_UI_MOTIONS,
+  externalPreview: VALID_EXTERNAL_PREVIEWS,
 };
 
 export function validateUiPrefsPatch(patch) {

@@ -1509,6 +1509,10 @@ async function runSelfTests() {
     assert.ok(homeHtml.includes('id="wsVendorReloadBtn"'), 'index.html must include #wsVendorReloadBtn');
     assert.ok(homeHtml.includes('id="previewOpenLocalBtn"'), 'index.html must include #previewOpenLocalBtn');
     assert.ok(
+      homeHtml.includes('id="appearanceAutoExternalPreviewInput"'),
+      'index.html must include #appearanceAutoExternalPreviewInput'
+    );
+    assert.ok(
       homeHtml.includes('title="使用本机的默认应用打开"'),
       'index.html must expose local-open tooltip'
     );
@@ -1964,12 +1968,12 @@ async function runSelfTests() {
         body,
       });
     const postUiPrefs = (patch, auth = true) => postUiPrefsJson(JSON.stringify(patch), auth);
-    const defaultPrefs = { skin: 'default', prismVariant: 'auto', motion: 'full' };
+    const defaultPrefs = { skin: 'default', prismVariant: 'auto', motion: 'full', externalPreview: 'auto' };
     assert.deepEqual(await getUiPrefs(), { success: true, prefs: defaultPrefs });
     assert.equal(studio.uiPrefs.getFilePath(), prefsPath, 'UI preferences stay inside the test root');
     assert.equal(existsSync(prefsPath), false, 'reading defaults does not create a file');
 
-    const customPrefs = { skin: 'prism', prismVariant: 'warm-charcoal', motion: 'reduced' };
+    const customPrefs = { skin: 'prism', prismVariant: 'warm-charcoal', motion: 'reduced', externalPreview: 'confirm' };
     const prefsUnauth = await postUiPrefs(customPrefs, false);
     assert.equal(prefsUnauth.status, 401, 'POST UI preferences requires a token');
     assert.equal(existsSync(prefsPath), false, 'unauthorized POST does not create a file');
@@ -1982,7 +1986,7 @@ async function runSelfTests() {
     assert.deepEqual(new UiPrefsStore({ dataDir: prefsDataDir }).load(), customPrefs);
 
     const partialPrefs = await postUiPrefs({ prismVariant: 'daylight-crystal' });
-    const mergedPrefs = { skin: 'prism', prismVariant: 'daylight-crystal', motion: 'reduced' };
+    const mergedPrefs = { skin: 'prism', prismVariant: 'daylight-crystal', motion: 'reduced', externalPreview: 'confirm' };
     assert.equal(partialPrefs.status, 200, 'POST partial UI preferences');
     assert.deepEqual(await partialPrefs.json(), { success: true, prefs: mergedPrefs });
     const persistedPrefs = readFileSync(prefsPath, 'utf8');
@@ -1992,6 +1996,7 @@ async function runSelfTests() {
       [{ skin: 'neon' }, 'Invalid skin value'],
       [{ prismVariant: 'bad' }, 'Invalid prismVariant value'],
       [{ skin: 'default', motion: 'turbo' }, 'Invalid motion value'],
+      [{ externalPreview: 'always' }, 'Invalid externalPreview value'],
       [{ foo: 'bar' }, 'Unsupported UI preference key: foo'],
       [null, 'Invalid UI preferences payload: expected a JSON object'],
       [[], 'Invalid UI preferences payload: expected a JSON object'],
@@ -2012,7 +2017,7 @@ async function runSelfTests() {
     writeFileSync(prefsPath, JSON.stringify({ skin: 'prism', prismVariant: 'bad', foo: 'bar' }), 'utf8');
     assert.deepEqual(await getUiPrefs(), {
       success: true,
-      prefs: { skin: 'prism', prismVariant: 'auto', motion: 'full' },
+      prefs: { skin: 'prism', prismVariant: 'auto', motion: 'full', externalPreview: 'auto' },
     });
     writeFileSync(prefsPath, '{not-json', 'utf8');
     assert.deepEqual(await getUiPrefs(), { success: true, prefs: defaultPrefs });

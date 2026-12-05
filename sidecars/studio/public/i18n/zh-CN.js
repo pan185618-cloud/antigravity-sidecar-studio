@@ -1,6 +1,8 @@
 window.WSI18n.register('zh-CN', {
   'appearance.alabaster': '暖雪花石',
   'appearance.alabasterDesc': 'Warm Alabaster',
+  'appearance.autoExternalPreview': '工作区外文档自动只读预览',
+  'appearance.autoExternalPreviewDesc': '跳过手动授权卡片，直接只读打开支持的文档（仍拦截系统与敏感路径）',
   'appearance.charcoal': '暖炭灰',
   'appearance.charcoalDesc': 'Warm Charcoal',
   'appearance.close': '关闭外观和语言设置',
@@ -75,7 +77,7 @@ window.WSI18n.register('zh-CN', {
   'preview.crossConversationTitle': '来自其他对话产物目录的只读预览',
   'preview.externalBadge': '工作区外 · 只读',
   'preview.externalChange': '检测到文件在外部有更新（当前有未保存修改，可手动保存或刷新）',
-  'preview.externalTitle': '本次会话手动授权的工作区外只读预览（不支持保存或覆盖）',
+  'preview.externalTitle': '工作区外只读预览（不支持保存或覆盖）',
   'preview.failed': '文档预览失败',
   'preview.grantButton': '仅本次会话只读预览',
   'preview.grantError': '授权只读预览失败',

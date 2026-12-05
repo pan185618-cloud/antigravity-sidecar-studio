@@ -1,6 +1,8 @@
 window.WSI18n.register('en', {
   'appearance.alabaster': 'Warm Alabaster',
   'appearance.alabasterDesc': 'Warm light',
+  'appearance.autoExternalPreview': 'Auto-preview files outside workspace',
+  'appearance.autoExternalPreviewDesc': 'Open supported outside-workspace files directly in read-only mode (system and sensitive paths stay blocked)',
   'appearance.charcoal': 'Warm Charcoal',
   'appearance.charcoalDesc': 'Warm dark',
   'appearance.close': 'Close appearance and language settings',
@@ -75,7 +77,7 @@ window.WSI18n.register('en', {
   'preview.crossConversationTitle': 'Read-only preview of an artifact from another conversation.',
   'preview.externalBadge': 'Outside Workspace · Read-only',
   'preview.externalChange': 'This file changed outside Studio. You have unsaved edits. Save or refresh manually.',
-  'preview.externalTitle': 'Read-only preview of a file outside the workspace, granted for this session.',
+  'preview.externalTitle': 'Read-only preview of a file outside the workspace.',
   'preview.failed': 'Could Not Preview Document',
   'preview.grantButton': 'Allow for This Session',
   'preview.grantError': 'Could not grant read-only access',

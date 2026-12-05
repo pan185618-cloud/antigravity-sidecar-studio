@@ -51,13 +51,17 @@
   const VALID_SKINS = new Set(['default', 'prism']);
   const VALID_PRISM_VARIANTS = new Set(['auto', 'obsidian-dark', 'warm-charcoal', 'daylight-crystal', 'warm-alabaster']);
   const VALID_MOTIONS = new Set(['full', 'reduced']);
-  const DEFAULT_APPEARANCE = { skin: 'default', prismVariant: 'auto', motion: 'full' };
+  const VALID_EXTERNAL_PREVIEWS = new Set(['auto', 'confirm']);
+  const DEFAULT_APPEARANCE = { skin: 'default', prismVariant: 'auto', motion: 'full', externalPreview: 'auto' };
 
   function normalizeAppearance(raw) {
     return {
       skin: VALID_SKINS.has(raw?.skin) ? raw.skin : DEFAULT_APPEARANCE.skin,
       prismVariant: VALID_PRISM_VARIANTS.has(raw?.prismVariant) ? raw.prismVariant : DEFAULT_APPEARANCE.prismVariant,
       motion: VALID_MOTIONS.has(raw?.motion) ? raw.motion : DEFAULT_APPEARANCE.motion,
+      externalPreview: VALID_EXTERNAL_PREVIEWS.has(raw?.externalPreview)
+        ? raw.externalPreview
+        : DEFAULT_APPEARANCE.externalPreview,
     };
   }
 
@@ -107,6 +111,7 @@
     appearance: loadStoredAppearance(),
     appearancePopoverOpen: false,
     appearanceDirtyLocal: false,
+    prefsHydrationPromise: null,
     stagedStorageKeyLoaded: '',
     stagedSending: false,
     contextTarget: null,
@@ -350,6 +355,8 @@
     });
     const motionInput = $('appearanceReducedMotionInput');
     if (motionInput) motionInput.checked = motion === 'reduced';
+    const externalPreviewInput = $('appearanceAutoExternalPreviewInput');
+    if (externalPreviewInput) externalPreviewInput.checked = state.appearance.externalPreview === 'auto';
     $('appearanceBtn')?.classList.toggle('is-active', skin === 'prism' || state.appearancePopoverOpen);
     global.WSPrismMotion?.syncAll?.({ snap: true });
   }
@@ -491,6 +498,13 @@
   }
   $('appearanceReducedMotionInput').addEventListener('change', (e) => {
     setAppearance({ motion: e.target.checked ? 'reduced' : 'full' });
+  });
+  $('appearanceAutoExternalPreviewInput')?.addEventListener('change', (e) => {
+    const nextMode = e.target.checked ? 'auto' : 'confirm';
+    setAppearance({ externalPreview: nextMode });
+    if (nextMode === 'auto' && state.activeFile?.awaitingExternalAuth) {
+      void openFilePreview(state.activeFile, { skipDirtyCheck: true });
+    }
   });
 
   function uint8ToBase64(bytes) {
@@ -1096,7 +1110,80 @@
     }
   }
 
-  async function openFilePreview(file, { preserveState = false, skipDirtyCheck = false } = {}) {
+  function isRequestableExternalPreviewError(err, file) {
+    return Boolean(
+      err?.status === 403 && err.code === 'OUTSIDE_WORKSPACE'
+      && err.canRequestExternalPreview === true && file?.path
+    );
+  }
+
+  async function requestExternalPreviewGrant(file, openSeq) {
+    const res = await apiFetch('/api/file/allow-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: file.path }),
+    });
+    if (openSeq !== state.previewOpenSeq) return null;
+    if (!res.ok) {
+      const grantErr = await createHttpError(res, t('preview.grantError'));
+      grantErr.canRequestExternalPreview = false;
+      throw grantErr;
+    }
+    const grantData = await res.json();
+    if (openSeq !== state.previewOpenSeq) return null;
+    const previousKey = pathKey(file.path);
+    file.path = grantData?.path || file.path;
+    if (pathKey(file.path) !== previousKey) {
+      state.openTabs = state.openTabs.filter((tab) => pathKey(tab.path) !== previousKey);
+    }
+    file.version = '';
+    file.accessScope = 'external-preview';
+    file.canSave = false;
+    file.canSaveAs = false;
+    file.canOpenLocal = false;
+    file.awaitingExternalAuth = false;
+    upsertOpenTab(file);
+    syncPreviewAccessUi(file);
+    return grantData;
+  }
+
+  async function handleOutsideWorkspacePreviewError(
+    stage,
+    err,
+    file,
+    { openSeq, preserveState = false, skipAutoExternalGrant = false } = {}
+  ) {
+    if (!isRequestableExternalPreviewError(err, file)) return false;
+    if (state.prefsHydrationPromise) {
+      try {
+        await state.prefsHydrationPromise;
+      } catch {}
+    }
+    if (openSeq !== state.previewOpenSeq) return true;
+    if (!skipAutoExternalGrant && state.appearance.externalPreview === 'auto') {
+      try {
+        const grantData = await requestExternalPreviewGrant(file, openSeq);
+        if (!grantData) return true;
+        await openFilePreview(file, { preserveState, skipDirtyCheck: true, skipAutoExternalGrant: true });
+        return true;
+      } catch (grantErr) {
+        if (openSeq !== state.previewOpenSeq) return true;
+        file.awaitingExternalAuth = false;
+        upsertOpenTab(file);
+        syncPreviewAccessUi(file);
+        renderPreviewErrorCard(stage, grantErr, file);
+        return true;
+      }
+    }
+    file.awaitingExternalAuth = true;
+    file.canOpenLocal = false;
+    upsertOpenTab(file);
+    syncPreviewAccessUi(file);
+    renderPreviewErrorCard(stage, err, file);
+    return true;
+  }
+
+  async function openFilePreview(file, { preserveState = false, skipDirtyCheck = false, skipAutoExternalGrant = false } = {}) {
     if (!file?.path) return;
 
     if (!skipDirtyCheck && state.activeController?.isDirty?.()) {
@@ -1172,7 +1259,7 @@
     const activePill = $('producedList')?.querySelector('.ws-doc-pill.is-active');
     activePill?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
 
-    if (!file.mtimeMs || !file.version || !file.accessScope || file.awaitingExternalAuth) {
+    if (!file.mtimeMs || !file.version || !file.accessScope || file.awaitingExternalAuth || file.accessScope === 'external-preview') {
       const requestedRoots = state.roots;
       state.previewStatSeq = openSeq;
       try {
@@ -1220,13 +1307,14 @@
       } catch (statErr) {
         runCleanups();
         if (openSeq !== state.previewOpenSeq) return;
-        if (statErr?.status === 403 && statErr.code === 'OUTSIDE_WORKSPACE' && statErr.canRequestExternalPreview) {
-          file.awaitingExternalAuth = true;
-          file.canOpenLocal = false;
-          upsertOpenTab(file);
-          syncPreviewAccessUi(file);
+        const handled = await handleOutsideWorkspacePreviewError(stage, statErr, file, {
+          openSeq,
+          preserveState,
+          skipAutoExternalGrant,
+        });
+        if (!handled && openSeq === state.previewOpenSeq) {
+          renderPreviewErrorCard(stage, statErr, file);
         }
-        renderPreviewErrorCard(stage, statErr, file);
         return;
       } finally {
         if (state.previewStatSeq === openSeq) state.previewStatSeq = null;
@@ -1387,9 +1475,17 @@
         }
       },
       onRenderError: (err) => {
-        if (openSeq === state.previewOpenSeq) {
-          renderPreviewErrorCard(stage, err, file);
-        }
+        if (openSeq !== state.previewOpenSeq) return;
+        void (async () => {
+          const handled = await handleOutsideWorkspacePreviewError(stage, err, file, {
+            openSeq,
+            preserveState,
+            skipAutoExternalGrant,
+          });
+          if (!handled && openSeq === state.previewOpenSeq) {
+            renderPreviewErrorCard(stage, err, file);
+          }
+        })();
       },
       onOpenCropInCanvas: (cropFile) => {
         if (cropFile?.path) openFilePreview(cropFile);
@@ -1428,7 +1524,14 @@
     } catch (err) {
       runCleanups();
       if (openSeq !== state.previewOpenSeq) return;
-      renderPreviewErrorCard(stage, err, file);
+      const handled = await handleOutsideWorkspacePreviewError(stage, err, file, {
+        openSeq,
+        preserveState,
+        skipAutoExternalGrant,
+      });
+      if (!handled && openSeq === state.previewOpenSeq) {
+        renderPreviewErrorCard(stage, err, file);
+      }
     }
   }
 
@@ -1511,8 +1614,7 @@
       const actions = document.createElement('div');
       actions.className = 'ws-error-actions';
 
-      if (err?.status === 403 && err.code === 'OUTSIDE_WORKSPACE'
-        && err.canRequestExternalPreview === true && file?.path) {
+      if (isRequestableExternalPreviewError(err, file)) {
         title.textContent = t('preview.grantTitle');
         desc.textContent = t('preview.grantHelp');
 
@@ -1534,41 +1636,19 @@
 
           let grantData;
           try {
-            const res = await apiFetch('/api/file/allow-preview', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ path: file.path }),
-            });
-            if (openSeq !== state.previewOpenSeq) return;
-            if (!res.ok) {
-              const grantErr = await createHttpError(res, t('preview.grantError'));
-              grantErr.canRequestExternalPreview = false;
-              throw grantErr;
-            }
-            grantData = await res.json();
+            grantData = await requestExternalPreviewGrant(file, openSeq);
           } catch (grantErr) {
             if (openSeq !== state.previewOpenSeq) return;
             file.awaitingExternalAuth = false;
             upsertOpenTab(file);
+            syncPreviewAccessUi(file);
             renderPreviewErrorCard(stage, grantErr, file);
             return;
           }
 
-          if (openSeq !== state.previewOpenSeq) return;
-          const previousKey = pathKey(file.path);
-          file.path = grantData?.path || file.path;
-          if (pathKey(file.path) !== previousKey) {
-            state.openTabs = state.openTabs.filter((tab) => pathKey(tab.path) !== previousKey);
-          }
-          file.version = '';
-          file.accessScope = 'external-preview';
-          file.canSave = false;
-          file.canSaveAs = false;
-          file.canOpenLocal = false;
-          file.awaitingExternalAuth = false;
-          upsertOpenTab(file);
+          if (!grantData || openSeq !== state.previewOpenSeq) return;
           showToast(t('preview.granted'), 2000);
-          await openFilePreview(file, { skipDirtyCheck: true });
+          await openFilePreview(file, { skipDirtyCheck: true, skipAutoExternalGrant: true });
         });
         actions.appendChild(confirmBtn);
       } else {
@@ -3649,7 +3729,7 @@
   // ---------- Bootstrap ----------
   (async function bootstrap() {
     loadStagedComments();
-    void hydrateAppearanceFromServer();
+    state.prefsHydrationPromise = hydrateAppearanceFromServer();
     try {
       const health = await getJson('/api/health');
       state.healthSnapshot = health;

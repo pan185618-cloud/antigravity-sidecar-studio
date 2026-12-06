@@ -1372,6 +1372,12 @@
       isDirty: () => dirty,
       isAutoSave: () => autoSave,
       flushSave: (opts) => savePptxChanges(opts),
+      jumpToAnchor({ slideIndex: index }) {
+        if (!Number.isInteger(index) || index < 0 || index >= totalSlides) return;
+        if (pdfCtrl?.goToPage) pdfCtrl.goToPage(index + 1);
+        else stageEl.querySelector(`.ws-slide-thumb[data-idx="${index}"]`)?.click();
+      },
+      getAnchorInfo: () => ({ kind: 'pptx', slideIndex }),
       getState: () => ({
         slideIndex,
         userLockedMode: activeMode === 'ooxml' ? 'ooxml' : 'auto',

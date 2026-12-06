@@ -4,7 +4,7 @@
   <p><strong>Bring a full offline document workbench into the Google Antigravity global sidebar</strong></p>
   <p>
     <a href="https://github.com/burnerous/antigravity-sidecar-studio/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v1.5.10-3b82f6?style=flat-square" alt="Release" />
+      <img src="https://img.shields.io/badge/Release-v1.6.0-3b82f6?style=flat-square" alt="Release" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" />
@@ -58,7 +58,8 @@ All core rendering and editing engines are bundled locally with zero external CD
 
 - **Project File Tree**: Automatically syncs single-root or multi-root workspaces via `window.sidecar.getWorkspaceUris()` and `onWorkspaceChange()`. Supports smooth slide-out expand/collapse, lazy directory loading, fuzzy search (with symlink escape and cycle protection), ignored-directory toggle, automatic watcher reconnection, native `fileView` opening, and quick path copy/send.
 - **Produced Tabs & File Tracking**: Automatically collects conversation-produced documents into a closeable top tab bar with quick-filter tab search, middle-click close, context menu (Reveal in Tree / Close Others / Close to the Right / Close All), and press-and-hold confirmation on **Close All** to prevent accidental clicks. The preview toolbar includes one-click **Reveal in Tree** and **Reveal in Folder** (system file manager). Open files auto-refresh within 2 seconds of external changes.
-- **Quote-to-AI & Pending Notes Basket**: Selected text or table ranges can be sent straight to AI or staged in the **Pending Notes** basket, supporting multi-document accumulation, persistence across reloads, inline editing, and one-click merged submission.
+- **Quote-to-AI & Anchored Pending Notes**: Selected text or table ranges can be sent straight to AI or staged in the **Pending Notes** basket, supporting multi-document accumulation, workspace/conversation-scoped persistence, inline editing, one-click merged submission, and clickable location-anchor pills that jump back to the exact source (with a `Source changed` indicator when modified).
+- **Offline Diff Review, Provenance & Command Palette**: Built-in pure-JS offline Diff Review (Unified/Split modes, inline word diff, hunk quoting) with dirty-editor conflict safety; preview **History** popover linking documents to trajectory steps with a floating **Back to Document** pill; `Ctrl/Cmd+K` Command Palette, `Ctrl/Cmd+Shift+F` scoped content search, Markdown Outline, and `?` keyboard shortcuts cheat sheet.
 
 ### Read-Only Conversation Trajectory Inspector
 
@@ -82,7 +83,7 @@ All core rendering and editing engines are bundled locally with zero external CD
 
 The offline bundle pre-packages all pure-JS frontend dependencies, works across Windows / macOS / Linux, and requires no `npm install`.
 
-1. Download `antigravity-sidecar-studio-v1.5.10-offline.zip` from the [Releases page](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest).
+1. Download `antigravity-sidecar-studio-v1.6.0-offline.zip` from the [Releases page](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest).
 2. Extract it into the Antigravity global plugins directory:
    - **Windows**: `%USERPROFILE%\.gemini\config\plugins\`
    - **macOS / Linux**: `~/.gemini/config/plugins/`
@@ -108,8 +109,8 @@ The offline bundle pre-packages all pure-JS frontend dependencies, works across 
    ```powershell
    $pluginsDir = Join-Path $env:USERPROFILE ".gemini\config\plugins"
    New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
-   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.5.10-offline.zip"
-   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.10-offline.zip" -OutFile $zipPath
+   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.6.0-offline.zip"
+   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.0-offline.zip" -OutFile $zipPath
    Expand-Archive -Path $zipPath -DestinationPath $pluginsDir -Force
    Remove-Item $zipPath -Force
    ```
@@ -120,7 +121,7 @@ The offline bundle pre-packages all pure-JS frontend dependencies, works across 
    PLUGINS_DIR="$HOME/.gemini/config/plugins"
    mkdir -p "$PLUGINS_DIR"
    curl -fsSL -o /tmp/antigravity-sidecar-studio.zip \
-     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.10-offline.zip"
+     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.0-offline.zip"
    unzip -oq /tmp/antigravity-sidecar-studio.zip -d "$PLUGINS_DIR"
    rm -f /tmp/antigravity-sidecar-studio.zip
    ```

@@ -97,7 +97,8 @@
     dirCache: new Map(),
     watchRev: 0,
     activeFile: null,
-    activeFileSig: '',
+    loadedBaseVersion: '', loadedBaseMtimeMs: null, loadedBaseSig: '',
+    observedDiskVersion: '', observedDiskMtimeMs: null, observedDiskSig: '',
     activeController: null,
     activeCleanup: null,
     previewOpenSeq: 0,
@@ -1402,6 +1403,12 @@
     return true;
   }
 
+  function setFileBase(file = {}) {
+    state.loadedBaseVersion = state.observedDiskVersion = file.version || '';
+    state.loadedBaseMtimeMs = state.observedDiskMtimeMs = file.mtimeMs ?? null;
+    state.loadedBaseSig = state.observedDiskSig = file.version || (file.mtimeMs == null ? '' : `${Math.floor(file.mtimeMs)}:${file.size || 0}`);
+  }
+
   async function openFilePreview(file, { preserveState = false, skipDirtyCheck = false, skipAutoExternalGrant = false } = {}) {
     if (!file?.path) return;
 
@@ -1411,6 +1418,7 @@
     }
 
     const openSeq = ++state.previewOpenSeq;
+    file = { ...file };
 
     state.dismissedPaths.delete(pathKey(file.path));
     state.hasUserClosedAll = false;
@@ -1450,8 +1458,8 @@
     state.activeFile = file;
     fileMenu.close();
     syncChromeCollapseUi();
-    state.activeFileSig =
-      file.version || (file.mtimeMs ? `${Math.floor(file.mtimeMs)}:${file.size || 0}` : '');
+    setFileBase(file);
+    global.WSDiffReview?.reset?.();
 
     $('previewHeader').classList.remove('is-hidden');
     $('previewFileIcon').innerHTML = getFileIcon(file, { size: 16 });
@@ -1521,8 +1529,7 @@
           file.canSaveAs = stData.canSaveAs;
           file.canOpenLocal = stData.canOpenLocal;
           file.awaitingExternalAuth = false;
-          state.activeFileSig =
-            file.version || (file.mtimeMs ? `${Math.floor(file.mtimeMs)}:${file.size || 0}` : '');
+          setFileBase(file);
           upsertOpenTab(file);
           syncPreviewAccessUi(file);
         }
@@ -1556,10 +1563,9 @@
       try {
         const activeMatches =
           state.activeFile && pathKey(state.activeFile.path) === pathKey(file.path);
-        const currentMtime = activeMatches ? state.activeFile.mtimeMs : file.mtimeMs;
-        const currentVersion = activeMatches
-          ? state.activeFile.version || file.version || ''
-          : file.version || '';
+        if (openSeq !== state.previewOpenSeq) return { success: false, cancelled: true };
+        const currentMtime = activeMatches ? state.loadedBaseMtimeMs : file.mtimeMs;
+        const currentVersion = activeMatches ? state.loadedBaseVersion : file.version || '';
         const payload = {
           path: file.path,
           conversationId: state.conversationId,
@@ -1591,7 +1597,11 @@
         if (res.status === 409 && !force) {
           const conflictMtime = resData?.currentMtimeMs ?? null;
           const conflictVersion = resData?.currentVersion || '';
-          const ok = await confirmPreviewAction(t('confirm.overwrite'), t('confirm.overwriteAction'));
+          if (openSeq !== state.previewOpenSeq) return { success: false, cancelled: true };
+          const review = global.WSDiffReview;
+          const ok = review?.resolveSaveConflict && review.handles?.(file) !== false && encoding === 'utf8'
+            ? (await review.resolveSaveConflict({ ...payload, file, conflictVersion, conflictMtimeMs: conflictMtime, silent })) === 'overwrite'
+            : await confirmPreviewAction(t('confirm.overwrite'), t('confirm.overwriteAction'));
           if (ok) {
             return saveFile({
               content,
@@ -1616,14 +1626,15 @@
         file.mtimeMs = resData.mtimeMs;
         file.size = resData.size;
         file.version = resData.version || '';
-        if (state.activeFile && pathKey(state.activeFile.path) === pathKey(file.path)) {
+        if (openSeq === state.previewOpenSeq && activeMatches) {
           state.activeFile.mtimeMs = resData.mtimeMs;
           state.activeFile.size = resData.size;
           state.activeFile.version = resData.version || '';
-          state.activeFileSig =
-            resData.version || `${Math.floor(resData.mtimeMs || 0)}:${resData.size || 0}`;
+          setFileBase(file);
+          global.WSDiffReview?.reset?.();
           upsertOpenTab(state.activeFile);
         }
+        if (encoding === 'utf8') global.WSRevisionStore?.record?.(file.path, { version: file.version, mtimeMs: file.mtimeMs, content, source: 'saved' });
         if (!silent) {
           showToast(t('file.saved', { name: file.name }), 1600);
         }
@@ -1715,6 +1726,12 @@
       onQuoteRequest: (payload) => {
         openQuoteModal(payload || {});
       },
+      onLoaded: (headers) => {
+        if (openSeq !== state.previewOpenSeq) return;
+        file.version = headers.get('X-File-Version') || file.version;
+        file.mtimeMs = Number(headers.get('X-File-Mtime')) || file.mtimeMs;
+        setFileBase(file);
+      },
     };
 
     try {
@@ -1743,6 +1760,7 @@
         return;
       }
       state.activeController = ctrl;
+      global.WSDiffReview?.sync?.();
     } catch (err) {
       runCleanups();
       if (openSeq !== state.previewOpenSeq) return;
@@ -2031,6 +2049,7 @@
   // ---------- Quote Selection & Composer ----------
   const quoteFab = $('quoteFab');
   let selectedQuoteText = '';
+  let selectedAnchor;
 
   function hideQuoteFab() {
     if (isMotionOverlayOpen(quoteFab)) motionClose(quoteFab);
@@ -2038,26 +2057,28 @@
 
   function checkPreviewSelection() {
     const ae = document.activeElement;
-    if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable)) {
+    const editor = ae?.matches('.ws-text-editor') && $('previewStage').contains(ae) && ae.selectionEnd > ae.selectionStart;
+    if (!editor && ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable)) {
       hideQuoteFab();
       return;
     }
     const stage = $('previewStage');
     const sel = global.getSelection();
-    if (!sel || sel.isCollapsed || !state.activeFile) {
+    if ((!editor && (!sel || sel.isCollapsed)) || !state.activeFile) {
       hideQuoteFab();
       return;
     }
-    const text = global.WSMarkdownMath?.extractSelectionText
+    const text = editor ? ae.value.slice(ae.selectionStart, ae.selectionEnd) : global.WSMarkdownMath?.extractSelectionText
       ? global.WSMarkdownMath.extractSelectionText(sel, stage)
       : sel.toString().trim();
-    if (!text || !stage.contains(sel.anchorNode)) {
+    if (!text || (!editor && !stage.contains(sel.anchorNode))) {
       hideQuoteFab();
       return;
     }
     selectedQuoteText = text.slice(0, 3000);
+    selectedAnchor = state.activeController?.selectionAnchor?.(editor ? ae : sel.getRangeAt(0));
     try {
-      const rect = sel.getRangeAt(0).getBoundingClientRect();
+      const rect = (editor ? ae : sel.getRangeAt(0)).getBoundingClientRect();
       const x = Math.min(Math.max(rect.left + rect.width / 2 - 55, 10), global.innerWidth - 130);
       const y = Math.max(rect.top - 36, 46);
       quoteFab.style.left = `${x}px`;
@@ -2091,7 +2112,14 @@
     });
   }
 
-  function openQuoteModal({ text, locationLabel = '', previewDataUrl = '', cropFile = null, resolvedConversationId = '' } = {}) {
+  function openQuoteModal({
+    text,
+    anchor,
+    locationLabel = anchor?.startLine ? `L${anchor.startLine}–${anchor.endLine}` : '',
+    previewDataUrl = '',
+    cropFile = null,
+    resolvedConversationId = '',
+  } = {}) {
     if (!state.activeFile || !text) return;
     if (!state.conversationId && resolvedConversationId) {
       state.conversationId = resolvedConversationId;
@@ -2099,7 +2127,7 @@
     }
     closeStagedPopover();
     motionClose(quoteFab);
-    state.pendingQuote = { file: state.activeFile, text, locationLabel, cropFile: cropFile || null };
+    state.pendingQuote = { file: state.activeFile, text, locationLabel, anchor, cropFile: cropFile || null };
     const loc = locationLabel ? ` (${locationLabel})` : '';
     $('quoteSourceMeta').textContent = t('quote.source', { file: state.activeFile.relPath || state.activeFile.name, location: loc });
     const imgWrap = $('quoteImagePreviewWrap');
@@ -2124,7 +2152,7 @@
   }
 
   $('quoteFabBtn').addEventListener('click', () => {
-    if (selectedQuoteText) openQuoteModal({ text: selectedQuoteText });
+    if (selectedQuoteText) openQuoteModal({ text: selectedQuoteText, anchor: selectedAnchor });
   });
 
   $('quoteModalClose').addEventListener('click', () => closeQuoteModal());
@@ -2183,6 +2211,7 @@
         uri: /^file:\/\//i.test(uri) ? uri : '',
       },
       locationLabel: asString(raw.locationLabel),
+      anchor: raw.anchor,
       text: raw.text,
       comment: asString(raw.comment),
     };
@@ -2369,14 +2398,15 @@
   }
 
   $('quoteCommentBtn').addEventListener('click', () => {
-    const q = state.pendingQuote;
-    if (!q) return;
+    if (state.pendingQuote) stageComment({ ...state.pendingQuote, comment: $('quoteCommentInput').value.trim() });
+  });
+
+  function stageComment(input) {
     if (state.stagedComments.length >= MAX_STAGED_COMMENTS) {
       showToast(t('staged.limit', { limit: MAX_STAGED_COMMENTS }));
       return;
     }
-    const comment = $('quoteCommentInput').value.trim();
-    const item = normalizeStagedItem({ ...q, comment });
+    const item = normalizeStagedItem(input);
     if (!item) {
       showToast(t('quote.selectContent'));
       return;
@@ -2392,7 +2422,7 @@
     btn.classList.add('is-pulse');
     btn.focus();
     showToast(t('staged.added', { count: state.stagedComments.length }));
-  });
+  }
 
   function toggleStagedPopover() {
     if (state.stagedPopoverOpen) closeStagedPopover({ restoreFocus: true });
@@ -2506,7 +2536,8 @@
     }
     state.activeFile = null;
     syncChromeCollapseUi();
-    state.activeFileSig = '';
+    setFileBase();
+    global.WSDiffReview?.reset?.();
     state.hasUserClosedAll = true;
 
     $('previewHeader').classList.add('is-hidden');
@@ -2810,12 +2841,11 @@
     motionClose($('treeContextMenu'));
     motionClose($('tabContextMenu'));
     state.openTabsFilterQuery = '';
-    const inputEl = $('openTabsFilterInput');
-    if (inputEl) inputEl.value = '';
     motionOpen(pop);
     btn.setAttribute('aria-expanded', 'true');
     renderOpenTabsPopoverList();
-    inputEl?.focus();
+    const listEl = $('openTabsPopoverList');
+    (listEl?.querySelector('.ws-tabs-popover-item.is-active') || listEl?.querySelector('.ws-tabs-popover-item'))?.focus?.();
   }
 
   function showTabContextMenu(x, y, doc) {
@@ -2994,22 +3024,11 @@
     toggleOpenTabsPopover();
   });
 
-  $('openTabsFilterInput')?.addEventListener('input', (e) => {
-    state.openTabsFilterQuery = e.target.value;
-    renderOpenTabsPopoverList();
-  });
-
-  $('openTabsFilterInput')?.addEventListener('keydown', (e) => {
+  $('openTabsPopover')?.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       closeOpenTabsPopover();
       $('openTabsPickerBtn')?.focus();
-    } else if (e.key === 'Enter') {
-      const firstItem = $('openTabsPopoverList')?.querySelector('.ws-tabs-popover-item');
-      if (firstItem) {
-        e.preventDefault();
-        firstItem.click();
-      }
     }
   });
 
@@ -3086,6 +3105,8 @@
     if (state.previewStatSeq === state.previewOpenSeq) return;
     const targetPath = state.activeFile.path;
     const targetSeq = state.previewOpenSeq;
+    const initialSig = state.observedDiskSig;
+    if (!state.activeController) return;
     const requestedRoots = state.roots;
     state.statPollInFlight = true;
     try {
@@ -3106,27 +3127,14 @@
       if (!data?.success || !data.exists) return;
       const nextSig =
         data.version || `${Math.floor(data.mtimeMs || 0)}:${data.size || 0}`;
-      if (!state.activeFileSig) {
-        state.activeFileSig = nextSig;
-        state.activeFile = {
-          ...state.activeFile,
-          mtimeMs: data.mtimeMs,
-          size: data.size,
-          version: data.version || '',
-        };
-        upsertOpenTab(state.activeFile);
-        return;
-      }
-      if (nextSig !== state.activeFileSig) {
+      if (initialSig !== state.observedDiskSig) return;
+      if (nextSig !== state.observedDiskSig) {
         if (state.activeController?.isDirty?.()) {
-          state.activeFileSig = nextSig;
-          state.activeFile = {
-            ...state.activeFile,
-            mtimeMs: data.mtimeMs,
-            size: data.size,
-            version: data.version || state.activeFile.version || '',
-          };
-          showToast(t('preview.externalChange'), 3200);
+          state.observedDiskVersion = data.version || '';
+          state.observedDiskMtimeMs = data.mtimeMs;
+          state.observedDiskSig = nextSig;
+          if (global.WSDiffReview?.onExternalChange) global.WSDiffReview.onExternalChange({ path: targetPath, version: data.version || '', mtimeMs: data.mtimeMs, size: data.size, sig: nextSig });
+          else showToast(t('preview.externalChange'), 3200);
           return;
         }
         state.activeFile = {
@@ -3969,6 +3977,20 @@
   }
 
   // ---------- Bootstrap ----------
+  global.WSStudioBridge = {
+    getState: () => state, openFile: openFilePreview, openQuoteModal, stageComment, switchMode,
+    reloadActiveFile: () => state.activeFile && openFilePreview({ ...state.activeFile, version: '' }, { skipDirtyCheck: true, preserveState: true }),
+    saveActiveFile: opts => state.activeController?.flushSave?.(opts),
+    focusTrajectoryStep(stepIndex, returnCtx) {
+      switchMode('trajectory');
+      state.trajectoryReturnCtx = returnCtx;
+      $('trajectoryPane').querySelector(`[data-step-index="${Number(stepIndex)}"]`)?.scrollIntoView({ block: 'center' });
+    },
+    setAppearance, toggleTree, toggleChrome: () => $('toggleChromeBtn').click(), openUpdateModal, showToast,
+    getActiveController: () => state.activeController, getWorkspaceGen: () => state.workspaceGen,
+    getConversationId: () => state.conversationId, getActiveRoot: () => state.activeRoot,
+    getOpenTabs: () => [...state.openTabs], getProducedDocs: () => [...state.producedDocs], confirmAction: confirmPreviewAction,
+  };
   (async function bootstrap() {
     syncRevealUiLabels();
     syncProjectFolderButtons();

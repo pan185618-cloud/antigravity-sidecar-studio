@@ -365,6 +365,27 @@
       <path d="M3.2 6.8A2.2 2.2 0 0 1 5.4 4.6h3.8c.66 0 1.28.3 1.7.82l1.1 1.38h6.6a2.2 2.2 0 0 1 2.2 2.2v1.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
       <path d="M3.2 10.6h16.6a1.5 1.5 0 0 1 1.46 1.84l-1.25 5.4a2 2 0 0 1-1.95 1.56H5.2a2 2 0 0 1-2-2v-6.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
     </symbol>
+    <symbol id="wsi-ui-diff" viewBox="0 0 24 24">
+      <path d="M9 4.5H5.5a1.5 1.5 0 0 0-1.5 1.5v12a1.5 1.5 0 0 0 1.5 1.5H9M15 4.5h3.5A1.5 1.5 0 0 1 20 6v12a1.5 1.5 0 0 1-1.5 1.5H15M12 3.5v17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="wsi-ui-history" viewBox="0 0 24 24">
+      <path d="M4.2 12a7.8 7.8 0 1 0 2.3-5.5L4 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M4 4.8V9h4.2M12 8.2v4.1l2.8 1.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="wsi-ui-command" viewBox="0 0 24 24">
+      <path d="M9 9V6.5a2.5 2.5 0 1 0-2.5 2.5H9zm6 0V6.5A2.5 2.5 0 1 1 17.5 9H15zM9 15v2.5A2.5 2.5 0 1 1 6.5 15H9zm6 0v2.5a2.5 2.5 0 1 0 2.5-2.5H15zM9 9h6v6H9V9z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="wsi-ui-keyboard" viewBox="0 0 24 24">
+      <rect x="3.2" y="6" width="17.6" height="12" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/>
+      <path d="M7 10h1.5M11.2 10h1.6M15.5 10H17M7.5 14h9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="wsi-ui-outline" viewBox="0 0 24 24">
+      <path d="M5 7h14M8 12h11M10.5 17H19" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="wsi-ui-pin-jump" viewBox="0 0 24 24">
+      <path d="M12 20s6-5.2 6-10a6 6 0 1 0-12 0c0 4.8 6 10 6 10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+      <circle cx="12" cy="10" r="2.1" fill="none" stroke="currentColor" stroke-width="1.8"/>
+    </symbol>
   `;
 
   function ensureSprite() {

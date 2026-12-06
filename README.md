@@ -4,7 +4,7 @@
   <p><strong>把文档工作台装进 Google Antigravity 全局侧边栏</strong></p>
   <p>
     <a href="https://github.com/burnerous/antigravity-sidecar-studio/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v1.5.10-3b82f6?style=flat-square" alt="Release" />
+      <img src="https://img.shields.io/badge/Release-v1.6.0-3b82f6?style=flat-square" alt="Release" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" />
@@ -60,7 +60,8 @@
 
 - **项目文件树**：通过 `window.sidecar.getWorkspaceUris()` 与 `onWorkspaceChange()` 自动同步单根或多根工作区；支持侧滑展开收起、目录懒加载、模糊搜索（拦截符号链接越界与循环）、忽略目录切换、监听断线自动重连、原生 `fileView` 打开，以及路径快捷复制与发送。
 - **产出标签与文件追踪**：自动汇总对话产出文档并生成顶部可关闭标签栏，支持已打开标签速查过滤、鼠标中键关闭、右键菜单（定位文件 / 关闭其他 / 关闭右侧 / 关闭全部）及顶部「关闭全部」长按防误触确认；预览栏可一键定位当前文件至左侧目录树或在系统资源管理器中打开所在目录；已打开文件变更后 2 秒内自动刷新。
-- **划词引用与待发批注**：划词或选表后可直接引用发送给 AI，也可先加入「待发批注」暂存篮，支持跨文档叠加多条记录、刷新后保留、内联修改以及一键合并发送。
+- **划词引用与待发批注**：划词或选表后可直接引用发送给 AI，也可先加入「待发批注」暂存篮，支持跨文档叠加多条记录、按工作区/会话隔离持久化、内联修改、一键合并发送，以及点击锚点胶囊直接跳回原文位置（源文件变更时自动提示）。
+- **离线版本对比、文档溯源与命令面板**：内置纯 JS 离线 Diff 复核（支持合并/并排视图、行内词级高亮与单块引用给 AI）及脏编辑冲突防护；预览栏支持「溯源」查看文档关联轨迹并一键跳转/返回；支持 `Ctrl/Cmd+K` 命令面板、`Ctrl/Cmd+Shift+F` 作用域内容检索、Markdown 悬浮大纲与 `?` 快捷键速查。
 
 ### 只读对话轨迹查看器
 
@@ -84,7 +85,7 @@
 
 离线整合包已预先打包全部纯 JS 离线前端依赖，跨 Windows / macOS / Linux 通用，解压即用，无需运行 `npm install`。
 
-1. 前往 [Releases 页面](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest) 下载 `antigravity-sidecar-studio-v1.5.10-offline.zip`。
+1. 前往 [Releases 页面](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest) 下载 `antigravity-sidecar-studio-v1.6.0-offline.zip`。
 2. 解压到 Antigravity 全局插件目录：
    - **Windows**：`%USERPROFILE%\.gemini\config\plugins\`
    - **macOS / Linux**：`~/.gemini/config/plugins/`
@@ -110,8 +111,8 @@
    ```powershell
    $pluginsDir = Join-Path $env:USERPROFILE ".gemini\config\plugins"
    New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
-   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.5.10-offline.zip"
-   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.10-offline.zip" -OutFile $zipPath
+   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.6.0-offline.zip"
+   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.0-offline.zip" -OutFile $zipPath
    Expand-Archive -Path $zipPath -DestinationPath $pluginsDir -Force
    Remove-Item $zipPath -Force
    ```
@@ -122,7 +123,7 @@
    PLUGINS_DIR="$HOME/.gemini/config/plugins"
    mkdir -p "$PLUGINS_DIR"
    curl -fsSL -o /tmp/antigravity-sidecar-studio.zip \
-     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.10-offline.zip"
+     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.0-offline.zip"
    unzip -oq /tmp/antigravity-sidecar-studio.zip -d "$PLUGINS_DIR"
    rm -f /tmp/antigravity-sidecar-studio.zip
    ```

@@ -651,6 +651,8 @@
 
     return {
       goToPage,
+      jumpToAnchor({ page }) { if (Number.isInteger(page)) goToPage(page); },
+      getAnchorInfo: () => ({ kind: 'pdf', page: currentPage }),
       getState: () => ({
         zoomMode,
         customScale,

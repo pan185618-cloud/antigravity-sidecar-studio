@@ -1356,7 +1356,23 @@
     } else {
       global.addEventListener('resize', fitViewport, { signal });
     }
-    return { getState: () => ({ zoom, zoomScale, checker }), isDirty, destroy };
+    return {
+      getState: () => ({ zoom, zoomScale, checker }), isDirty, destroy,
+      getAnchorInfo() {
+        const pin = editor?.pin || current().pins.at(-1);
+        if (pin) return { kind: 'image', pinIndex: pin.id, x: pin.x, y: pin.y };
+      },
+      jumpToAnchor({ pinIndex, x, y }) {
+        const marker = pinsLayer.querySelector(`[data-pin-id="${+pinIndex}"]`);
+        if (marker) {
+          marker.scrollIntoView({ block: 'center', inline: 'center' });
+          marker.focus({ preventScroll: true });
+        } else if ([x, y].every(Number.isFinite)) {
+          const box = pinsLayer.getBoundingClientRect();
+          viewport.scrollBy(box.left - viewport.offsetLeft + x * displayScale - viewport.clientWidth / 2, box.top - viewport.offsetTop + y * displayScale - viewport.clientHeight / 2);
+        }
+      },
+    };
   }
 
   global.WSModules = global.WSModules || {};

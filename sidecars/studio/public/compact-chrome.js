@@ -243,6 +243,30 @@
       positionStagedPopover();
     }).observe($('previewPane'));
 
+    const splitter = $('paneSplitter');
+    const treePane = $('treePane');
+    if (splitter && treePane && !splitter.dataset.v2Bound) {
+      splitter.dataset.v2Bound = '1';
+      splitter.tabIndex = 0;
+      splitter.setAttribute('aria-valuemin', '150');
+      splitter.setAttribute('aria-valuemax', '460');
+      const setWidth = (w) => {
+        const clamped = Math.min(460, Math.max(150, Math.round(w)));
+        treePane.style.width = `${clamped}px`;
+        splitter.setAttribute('aria-valuenow', String(clamped));
+      };
+      splitter.setAttribute('aria-valuenow', String(Math.round(treePane.getBoundingClientRect().width || 250)));
+      splitter.addEventListener('dblclick', () => setWidth(250));
+      splitter.addEventListener('keydown', (e) => {
+        const cur = Math.round(treePane.getBoundingClientRect().width || 250);
+        const step = e.shiftKey ? 48 : 16;
+        if (e.key === 'ArrowLeft') { e.preventDefault(); setWidth(cur - step); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); setWidth(cur + step); }
+        else if (e.key === 'Home') { e.preventDefault(); setWidth(150); }
+        else if (e.key === 'End') { e.preventDefault(); setWidth(460); }
+      });
+    }
+
     return { applyFontSize, syncChromeCollapseUi, stagedTrigger, fileMenu };
   }
 

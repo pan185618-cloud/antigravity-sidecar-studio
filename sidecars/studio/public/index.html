@@ -87,6 +87,8 @@
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/themes/obsidian-prism.css">
   <link rel="stylesheet" href="/compact-chrome.css">
+  <link rel="stylesheet" href="/v2-review.css">
+  <link rel="stylesheet" href="/v2-palette.css">
 </head>
 <body>
   <div id="ws-app">
@@ -176,12 +178,8 @@
         </span>
         <button id="producedFilterBtn" class="ws-chip-btn" type="button" title="切换显示仅文档或全部修改文件" data-i18n-title="tabs.filterTitle" data-i18n="tabs.docsOnly">仅看文档</button>
       </div>
-      <!-- 已打开标签页速查与过滤面板 -->
+      <!-- 已打开标签页速查面板 -->
       <div id="openTabsPopover" class="ws-tabs-popover is-hidden" role="dialog" aria-label="已打开标签页速查" data-i18n-aria-label="tabs.findDialog">
-        <div class="ws-tabs-popover-search">
-          <span class="ws-search-icon" data-ws-icon="ui-search" data-size="12"></span>
-          <input id="openTabsFilterInput" type="search" placeholder="输入文件名筛选已打开标签..." data-i18n-placeholder="tabs.search" autocomplete="off" spellcheck="false">
-        </div>
         <div id="openTabsPopoverList" class="ws-tabs-popover-list" role="listbox"></div>
       </div>
     </section>
@@ -635,6 +633,8 @@
   <script src="/i18n/en-update.js"></script>
   <script src="/i18n/zh-CN-previewers.js"></script>
   <script src="/i18n/en-previewers.js"></script>
+  <script src="/i18n/zh-CN-v2.js"></script>
+  <script src="/i18n/en-v2.js"></script>
   <script src="/shared.js"></script>
   <script>window.WSI18n && window.WSI18n.applyDom();</script>
   <script src="/icons.js"></script>
@@ -651,6 +651,14 @@
   <script src="/hold-confirm.js"></script>
   <script src="/trajectory-view.js"></script>
   <script src="/compact-chrome.js"></script>
+  <script src="/revision-store.js"></script>
+  <script src="/diff-engine.js"></script>
   <script src="/app.js"></script>
+  <script src="/diff-review.js"></script>
+  <script src="/provenance-panel.js"></script>
+  <script src="/anchored-notes.js"></script>
+  <script src="/md-outline.js"></script>
+  <script src="/shortcuts-modal.js"></script>
+  <script src="/command-palette.js"></script>
 </body>
 </html>

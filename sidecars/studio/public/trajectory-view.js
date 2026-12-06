@@ -482,7 +482,19 @@
 
     refresh();
 
+    function scrollToStep(index) {
+      const card = listEl.querySelector(`[data-step-index="${+index}"]`);
+      if (!card) {
+        if (chunkRenderRaf) requestAnimationFrame(() => scrollToStep(index));
+        return;
+      }
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('is-v2-flash');
+      setTimeout(() => card.classList.remove('is-v2-flash'), 900);
+    }
+    listEl.onwsstep = scrollToStep;
     return {
+      scrollToStep,
       setVisible,
       refresh,
       destroy: () => {

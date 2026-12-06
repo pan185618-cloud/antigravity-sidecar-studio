@@ -33,6 +33,8 @@ import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
+import { readFileTranscriptHistory } from './lib/artifact-history.mjs';
+import { searchWorkspaceContent } from './lib/content-search.mjs';
 import {
   decodeBase64Payload,
   MAX_RAW_FILE_BYTES,
@@ -433,6 +435,10 @@ export function createStudioServer({
       allowBrainSystemGenerated: !globalMode,
     };
   };
+  const readScope = (access) => ({
+    assertAllowedRoot: security.assertAllowedRoot.bind(security),
+    assertAllowedPath: (file, opts) => security.assertAllowedPath(file, { ...access, ...opts }),
+  });
 
   const assertWorkspaceGen = (data) => {
     if (data?.workspaceGen == null || data.workspaceGen === '') return;
@@ -552,6 +558,29 @@ export function createStudioServer({
     },
     'GET'
   );
+
+  app.api('/api/workspace/grep', async (data) => {
+    try {
+      assertWorkspaceGen(data);
+      let files;
+      try {
+        files = JSON.parse(data?.files || '[]');
+        if (files?.length > 100) throw new Error();
+      } catch {
+        throw makeHttpError(400, 'Invalid files parameter');
+      }
+      const rawLimit = Number(data?.limit);
+      const limit = Number.isFinite(rawLimit) ? Math.min(300, Math.max(1, Math.floor(rawLimit))) : 80;
+      const res = await searchWorkspaceContent({
+        roots: security.getRootPaths(), rootPath: data?.root, query: data?.q, scope: data?.scope,
+        candidatePaths: files, showIgnored: data?.showIgnored === '1' || data?.showIgnored === 'true',
+        limit, security: readScope(previewAccessOptions(data?.conversationId)),
+      });
+      return jsonResponse(ResponseClass, { success: true, ...res });
+    } catch (err) {
+      return handleApiError(ResponseClass, err);
+    }
+  }, 'GET');
 
   // GET /api/workspace/watch-state?root=...
   app.api(
@@ -1182,6 +1211,19 @@ export function createStudioServer({
     },
     'GET'
   );
+
+  app.api('/api/transcript/file-history', (data) => {
+    try {
+      assertWorkspaceGen(data);
+      const access = previewAccessOptions(data?.conversationId);
+      const res = readFileTranscriptHistory(appDataDir, access.convId, data?.file, {
+        security: readScope(access), workspaceRoots: security.getRootPaths(),
+      });
+      return jsonResponse(ResponseClass, { success: true, ...res });
+    } catch (err) {
+      return handleApiError(ResponseClass, err);
+    }
+  }, 'GET');
 
   // GET /api/transcript/full?conversationId=...&stepIndex=...
   app.api(

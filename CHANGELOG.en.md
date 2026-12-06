@@ -4,6 +4,23 @@
 
 All notable changes to Sidecar Studio (`antigravity-sidecar-studio`) are documented here. Prebuilt offline archives and SHA-256 checksums for each release are available on [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases).
 
+## [v1.6.0](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.0) (2026-12-06)
+
+- **Dirty-Editor Conflict Safety & Offline Diff Review**:
+  - Fixed silent overwrite risk during concurrent edits by separating `loadedBaseVersion` / `loadedBaseMtimeMs` from `observedDiskVersion` / `observedDiskMtimeMs`.
+  - Added a pure-JS offline Myers/LCS line and inline word diff engine (`diff-engine.js`) with a full review overlay (`diff-review.js`): Unified / Split views, prev/next hunk navigation, foldable unchanged context, one-click **Quote change to AI**, and automatic invalidation of prior overwrite approvals if the file changes again on disk.
+  - Added a bounded session revision ring buffer (`revision-store.js`, up to 6 snapshots per file, 16 MiB total budget) to compare opened, saved, and external revisions.
+- **Bidirectional Document ↔ Trajectory Provenance**:
+  - Added `GET /api/transcript/file-history` (`lib/artifact-history.mjs`) classifying transcript evidence per authorized file as `Write`, `Read`, or `Mention`.
+  - Added the **History** popover (`provenance-panel.js`) in the preview header to jump directly to exact trajectory steps and return via a floating **Back to Document** pill restoring the document and anchor.
+- **Clickable Anchored Review Notes**:
+  - Upgraded Pending Notes (`anchored-notes.js`) with workspace/conversation-scoped persistence, structured location anchors (text line ranges, PDF pages, Excel sheets/ranges, PPT slides, image pins, video timestamps), source version tracking, one-click jump-to-source pills, and a `Source changed` staleness indicator.
+- **Command Palette, Scoped Content Search & Productivity**:
+  - Added `Ctrl/Cmd+K` Command Palette and `Ctrl/Cmd+Shift+F` Scoped Content Search (`command-palette.js` + `GET /api/workspace/grep`) supporting `Workspace`, `Open tabs`, and `Produced documents` scopes with literal substring matching, safe text-node highlighting, and jump-to-line; removed the redundant search box from the open-tabs popover and unified the topbar search trigger icon.
+  - Added a floating Markdown Outline (`md-outline.js`), `?` Keyboard Shortcuts modal (`shortcuts-modal.js`), Welcome Launchpad quick actions, and a keyboard-accessible pane splitter.
+- **Tests & Architecture**:
+  - Added `test-v2-backend.mjs` and `test-v2-frontend.mjs` (covering dirty-conflict safety, double-external-change invalidation, XSS text-node rendering, and 1:1 `zh-CN`/`en` key parity) while preserving 100% offline execution, zero build step, zero native binaries, and strict CSP.
+
 ## [v1.5.10](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.10) (2026-12-06)
 
 - **Persist file tree expand/collapse state (Issue #6)**:

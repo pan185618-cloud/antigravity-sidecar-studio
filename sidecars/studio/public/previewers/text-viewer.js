@@ -217,11 +217,13 @@
     let justSavedTimer = null;
     let keyHandler = null;
     let disposeLiveView = null;
+    let disposeOutline;
     let disposeFontControls = null;
     let flushActiveLiveBlock = null;
 
     const textDestroy = () => {
       destroyed = true;
+      disposeOutline?.();
       disposeFontControls?.();
       disposeLiveView?.();
       if (autoSaveTimer) clearTimeout(autoSaveTimer);
@@ -251,6 +253,9 @@
     }
 
     const canEdit = Boolean(onSaveFile) && !truncated;
+    ctx.onLoaded?.(resp.headers);
+    let baseText = text;
+    if (!truncated) global.WSRevisionStore?.record?.(file.path, { version: file.version || '', mtimeMs: file.mtimeMs, content: text, source: 'opened' });
     let mdMode = prevState?.mdMode || 'rendered'; // 'rendered' | 'live' | 'edit' | 'split' | 'source'
     if (!canEdit && mdMode !== 'source') mdMode = 'rendered';
     let codeMode = prevState?.codeMode || 'view'; // 'view' | 'edit'
@@ -307,6 +312,8 @@
       try {
         const res = await saveInFlight;
         if (res?.success && !destroyed) {
+          const savedContent = content;
+          baseText = savedContent;
           if (editSeq === seqAtStart) {
             dirty = false;
             updateSaveUi();
@@ -324,6 +331,7 @@
             scheduleAutoSave();
           }
         }
+        return res;
       } finally {
         saveInFlight = null;
         if (!destroyed) updateSaveUi();
@@ -439,28 +447,19 @@
 
       const lines = text.split(/\r?\n/);
       const extLang = file.ext?.replace(/^\./, '') || '';
-      let highlightedHtml = '';
+      let tokens;
       if (global.hljs && lines.length <= 4000) {
         try {
-          if (extLang && global.hljs.getLanguage(extLang)) {
-            highlightedHtml = global.hljs.highlight(text, { language: extLang }).value;
-          } else {
-            highlightedHtml = global.hljs.highlightAuto(text).value;
-          }
-        } catch {
-          highlightedHtml = escapeHtml(text);
-        }
-      } else {
-        highlightedHtml = escapeHtml(text);
+          tokens = (global.hljs.getLanguage(extLang) ? global.hljs.highlight(text, { language: extLang }) : global.hljs.highlightAuto(text))._emitter?.rootNode;
+        } catch {}
       }
 
-      const htmlLines = highlightedHtml.split(/\r?\n/);
       const tbl = document.createElement('table');
       tbl.className = `ws-code-table ${softWrap ? 'is-wrap' : ''}`;
       if (isMarkdown) tbl.classList.add('is-md-file');
       const tbody = document.createElement('tbody');
 
-      const renderLimit = Math.min(htmlLines.length, 6000);
+      const renderLimit = Math.min(lines.length, 6000);
       for (let i = 0; i < renderLimit; i++) {
         const tr = document.createElement('tr');
         const ln = document.createElement('td');
@@ -468,11 +467,26 @@
         ln.textContent = String(i + 1);
         const codeTd = document.createElement('td');
         codeTd.className = 'ws-code-line';
-        codeTd.innerHTML = htmlLines[i] || ' ';
+        if (!tokens) codeTd.textContent = lines[i];
         tr.append(ln, codeTd);
         tbody.appendChild(tr);
       }
       tbl.appendChild(tbody);
+      if (tokens) {
+        let line = 0;
+        function append(token, scope = '') {
+          if (typeof token !== 'string') { token.children.forEach(child => append(child, token.scope || scope)); return; }
+          token.split(/\r?\n/).forEach((part, index) => {
+            if (index) line++;
+            if (!part || line >= renderLimit) return;
+            const span = document.createElement('span');
+            if (scope) span.className = `hljs-${scope}`;
+            span.textContent = part;
+            tbody.rows[line].cells[1].append(span);
+          });
+        }
+        append(tokens);
+      }
       if (canEdit) {
         tbl.title = t('text.editTable');
         tbl.addEventListener('dblclick', () => {
@@ -489,6 +503,7 @@
     };
 
     function renderMarkdownView() {
+      disposeOutline?.();
       const scrollTop = stageEl.scrollTop;
       const article = document.createElement('article');
       article.className = 'ws-md-body';
@@ -529,6 +544,7 @@
       }
       stageEl.replaceChildren(article);
       stageEl.scrollTop = scrollTop;
+      disposeOutline = global.WSMdOutline?.mount(toolbarEl, article);
     }
 
     function renderLiveMarkdownView({ focusBlockIndex = -1, focusOffset = -1, insertAtOffset = -1, caretPos = 'end' } = {}) {
@@ -924,6 +940,8 @@
     }
 
     function renderActiveView(autoFocus = false) {
+      disposeOutline?.();
+      disposeOutline = null;
       if (isMarkdown) {
         if (mdMode === 'live' && canEdit) {
           renderLiveMarkdownView();
@@ -1099,6 +1117,30 @@
 
     return {
       isDirty: () => dirty,
+      getDraftContent: () => text,
+      getLoadedContent: () => baseText,
+      selectionAnchor(range) {
+        if (range.tagName === 'TEXTAREA') {
+          const lineAt = offset => range.value.slice(0, offset).split('\n').length;
+          return { kind: 'text', startLine: lineAt(range.selectionStart), endLine: lineAt(range.selectionEnd - 1) };
+        }
+        const line = node => (node.parentElement?.closest('.ws-code-table tr')?.rowIndex ?? -1) + 1;
+        const startLine = line(range.startContainer), endLine = line(range.endContainer);
+        if (startLine && endLine) return { kind: 'text', startLine, endLine };
+      },
+      jumpToAnchor(anchor = {}) {
+        let targets = [];
+        if (anchor.startLine > 0) {
+          if (flushActiveLiveBlock?.({}) === false) return false;
+          mdMode = 'source'; codeMode = 'view'; syncToolbarActiveState(); renderActiveView();
+          targets = [...stageEl.querySelectorAll('.ws-code-table tr')].slice(anchor.startLine - 1, anchor.endLine || anchor.startLine);
+        } else if (anchor.heading) {
+          targets = [...stageEl.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(el => el.textContent === anchor.heading);
+        } else targets = [...stageEl.querySelectorAll('[data-block-index]')].filter(el => +el.dataset.blockIndex === anchor.blockIndex);
+        targets[0]?.scrollIntoView?.({ block: 'center' });
+        for (const el of targets) el.animate?.([{ backgroundColor: 'Highlight' }, { backgroundColor: 'transparent' }], 900);
+        return !!targets.length;
+      },
       isAutoSave: () => autoSave,
       flushSave: (opts) => performSave(opts),
       getState: () => ({

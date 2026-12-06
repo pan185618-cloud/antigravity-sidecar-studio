@@ -210,6 +210,13 @@
     shell.focus({ preventScroll: true });
 
     return {
+      jumpToAnchor({ timeSec }) {
+        if (!Number.isFinite(timeSec)) return;
+        const seek = () => { video.currentTime = Math.max(0, Math.min(video.duration || Infinity, timeSec)); };
+        if (video.readyState) seek();
+        else video.addEventListener('loadedmetadata', seek, { once: true });
+      },
+      getAnchorInfo: () => ({ kind: 'video', timeSec: video.currentTime }),
       getState: () => ({
         currentTime: video.currentTime || 0,
         playbackRate: video.playbackRate || 1,

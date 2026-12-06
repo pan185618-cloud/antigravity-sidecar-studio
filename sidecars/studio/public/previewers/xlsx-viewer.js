@@ -198,10 +198,15 @@
     }
 
     let csvMeta = null;
+    let csvBase;
     let csvAllRows = null;
     let wb;
     if (isCsv) {
-      const parsedCsv = parseCsvRaw(decodeCsvBuffer(buf));
+      const decoded = decodeCsvBuffer(buf);
+      ctx.onLoaded?.(resp.headers);
+      csvBase = (decoded.hasBom ? '\uFEFF' : '') + decoded.text;
+      global.WSRevisionStore?.record?.(file.path, { version: file.version || '', mtimeMs: file.mtimeMs, content: csvBase, source: 'opened' });
+      const parsedCsv = parseCsvRaw(decoded);
       csvMeta = parsedCsv.meta;
       csvAllRows = parsedCsv.rows;
       canEdit = Boolean(onSaveFile) && csvMeta.encoding === 'utf8';
@@ -399,6 +404,7 @@
             : currentMatrix.map((row) => row.cells.slice(0, maxCol));
           const csv = serializeCsvRaw(rowsToSave, csvMeta);
           res = await onSaveFile({ content: csv, encoding: 'utf8', silent });
+          if (res?.success) csvBase = csv;
         } else {
           const out = global.XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
           const encoder = global.WSModules?.uint8ToBase64;
@@ -1079,8 +1085,22 @@
 
     return {
       isDirty: () => dirty || activeEditDirty,
+      ...(isCsv && { getLoadedContent: () => csvBase, getDraftContent: () => {
+        activeEditFinish?.(true);
+        return dirty ? serializeCsvRaw(csvAllRows, csvMeta) : csvBase;
+      } }),
       isAutoSave: () => autoSave,
       flushSave: (opts) => saveWorkbook(opts),
+      getAnchorInfo: () => selectedRange && ({ kind: 'xlsx', sheetName: activeSheet, range: buildSelectionMarkdown()?.locationLabel.split('!').at(-1) }),
+      jumpToAnchor({ sheetName, range }) {
+        if (!sheetNames.includes(sheetName) || !/^[A-Z]+\d+(?::[A-Z]+\d+)?$/.test(range)) return;
+        [...tabsEl.children].find(tab => tab.textContent === sheetName)?.click();
+        const { r, c } = global.XLSX.utils.decode_cell(range.split(':')[0]);
+        filterQuery = '';
+        rowLimit = Math.max(rowLimit, r + 1);
+        renderTable();
+        scrollEl.querySelector(`[data-r="${r}"][data-c="${c}"]`)?.scrollIntoView({ block: 'center', inline: 'center' });
+      },
       getState: () => ({
         activeSheet,
         searchQuery,

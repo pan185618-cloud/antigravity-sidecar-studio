@@ -52,10 +52,21 @@
   const VALID_PRISM_VARIANTS = new Set(['auto', 'obsidian-dark', 'warm-charcoal', 'daylight-crystal', 'warm-alabaster']);
   const VALID_MOTIONS = new Set(['full', 'reduced']);
   const VALID_EXTERNAL_PREVIEWS = new Set(['auto', 'confirm']);
-  const DEFAULT_APPEARANCE = { skin: 'default', prismVariant: 'auto', motion: 'full', externalPreview: 'auto' };
+  const DEFAULT_APPEARANCE = {
+    skin: 'default',
+    prismVariant: 'auto',
+    motion: 'full',
+    chromeCollapsed: false,
+    treeCollapsed: false,
+    mdFontSize: 14,
+    externalPreview: 'auto',
+  };
 
   function normalizeAppearance(raw) {
     return {
+      chromeCollapsed: raw?.chromeCollapsed === true,
+      treeCollapsed: raw?.treeCollapsed === true,
+      mdFontSize: global.WSCompactChrome.validMdFontSize(raw?.mdFontSize) ? raw.mdFontSize : DEFAULT_APPEARANCE.mdFontSize,
       skin: VALID_SKINS.has(raw?.skin) ? raw.skin : DEFAULT_APPEARANCE.skin,
       prismVariant: VALID_PRISM_VARIANTS.has(raw?.prismVariant) ? raw.prismVariant : DEFAULT_APPEARANCE.prismVariant,
       motion: VALID_MOTIONS.has(raw?.motion) ? raw.motion : DEFAULT_APPEARANCE.motion,
@@ -111,7 +122,6 @@
     hostTheme: 'dark',
     appearance: loadStoredAppearance(),
     appearancePopoverOpen: false,
-    appearanceDirtyLocal: false,
     prefsHydrationPromise: null,
     stagedStorageKeyLoaded: '',
     stagedSending: false,
@@ -143,6 +153,7 @@
     { key: 'XLSX', label: 'SheetJS (xlsx)', route: '/vendor/xlsx.full.min.js', ready: () => typeof global.XLSX?.read === 'function' && Boolean(global.XLSX?.utils) },
     { key: 'marked', label: 'marked', route: '/vendor/marked.umd.js', ready: () => typeof global.marked?.parse === 'function' },
     { key: 'DOMPurify', label: 'DOMPurify', route: '/vendor/purify.min.js', ready: () => typeof global.DOMPurify?.sanitize === 'function' },
+    { key: 'katex', label: 'KaTeX', route: '/vendor/katex/katex.min.js', ready: () => typeof global.katex?.render === 'function' },
     { key: 'hljs', label: 'highlight.js', route: '/vendor/highlight.min.js', ready: () => Boolean(global.hljs) },
     { key: 'pdfjsLib', label: 'pdf.js', route: '/vendor/pdfjs/pdf.min.js', ready: () => typeof global.pdfjsLib?.getDocument === 'function' },
   ];
@@ -326,7 +337,13 @@
   }
 
   // ---------- Host Theme & Appearance Sync ----------
+  const { applyFontSize, syncChromeCollapseUi, stagedTrigger, fileMenu } = global.WSCompactChrome.init({
+    state, setAppearance, closeAppearancePopover, closeOpenTabsPopover,
+  });
+
   function applyAppearanceToDom() {
+    applyFontSize();
+    syncChromeCollapseUi();
     const { skin, prismVariant, motion } = state.appearance;
     const docEl = document.documentElement;
     docEl.dataset.skin = skin;
@@ -403,6 +420,8 @@
 
   // ---------- Appearance Preferences ----------
   let appearanceSave = Promise.resolve();
+  let appearanceBeforeHydration = {};
+  let treeTouchedBeforeHydration = false;
 
   function saveStoredAppearance() {
     try {
@@ -414,7 +433,7 @@
     const previousAppearance = state.appearance;
     const appearance = normalizeAppearance({ ...previousAppearance, ...patch });
     state.appearance = appearance;
-    state.appearanceDirtyLocal = true;
+    if (appearanceBeforeHydration) Object.assign(appearanceBeforeHydration, patch);
     applyAppearanceToDom();
     saveStoredAppearance();
 
@@ -424,17 +443,22 @@
     }
 
     // Preserve selection order when the user makes rapid changes.
-    appearanceSave = appearanceSave.then(() => postJson('/api/ui/prefs', appearance)).catch(() => {});
+    appearanceSave = appearanceSave.then(() => postJson('/api/ui/prefs', patch)).catch(() => {});
   }
 
   async function hydrateAppearanceFromServer() {
     try {
       const data = await getJson('/api/ui/prefs');
-      if (data?.success !== true || !data.prefs || state.appearanceDirtyLocal) return;
-      state.appearance = normalizeAppearance({ ...state.appearance, ...data.prefs });
+      if (data?.success !== true || !data.prefs) return;
+      state.appearance = normalizeAppearance({ ...state.appearance, ...data.prefs, ...appearanceBeforeHydration });
       applyAppearanceToDom();
       saveStoredAppearance();
-    } catch {}
+      if (!isNarrowViewport() && !treeTouchedBeforeHydration) {
+        setTreeCollapsed(state.appearance.treeCollapsed, { snap: true });
+      }
+    } catch {} finally {
+      appearanceBeforeHydration = null;
+    }
   }
 
   function openAppearancePopover() {
@@ -546,6 +570,7 @@
   function switchMode(mode) {
     const prevMode = state.mode;
     state.mode = mode;
+    syncChromeCollapseUi();
     $('tabWorkbench').classList.toggle('is-active', mode === 'workbench');
     $('tabTrajectory').classList.toggle('is-active', mode === 'trajectory');
     $('tabWorkbench').setAttribute('aria-selected', String(mode === 'workbench'));
@@ -565,25 +590,54 @@
   $('tabWorkbench').addEventListener('click', () => switchMode('workbench'));
   $('tabTrajectory').addEventListener('click', () => switchMode('trajectory'));
 
-  function setTreeCollapsed(collapsed) {
-    $('workbenchPane').classList.toggle('is-tree-collapsed', collapsed);
-    $('toggleTreeBtn').classList.toggle('is-active', !collapsed);
-    $('toggleTreeBtn')?.setAttribute('aria-expanded', String(!collapsed));
+  const narrowTreeMql = global.matchMedia?.('(max-width: 519px)');
+
+  function isNarrowViewport() {
+    return narrowTreeMql?.matches ?? (global.innerWidth < 520);
+  }
+
+  function setTreeCollapsed(collapsed, { snap = false } = {}) {
+    const workbench = $('workbenchPane');
+    if (snap) workbench.classList.add('is-tree-snapping');
+    workbench.classList.toggle('is-tree-collapsed', collapsed);
+    const toggle = $('toggleTreeBtn');
+    toggle.classList.toggle('is-active', !collapsed);
+    toggle.setAttribute('aria-expanded', String(!collapsed));
     const treePane = $('treePane');
     if (treePane) {
       treePane.inert = Boolean(collapsed);
       treePane.setAttribute('aria-hidden', String(Boolean(collapsed)));
     }
     $('paneSplitter')?.setAttribute('aria-hidden', String(Boolean(collapsed)));
+    if (snap) {
+      void workbench.offsetWidth;
+      workbench.classList.remove('is-tree-snapping');
+    }
   }
 
-  setTreeCollapsed(global.innerWidth < 520);
+  function snapTreeForViewport() {
+    setTreeCollapsed(isNarrowViewport() ? true : Boolean(state.appearance.treeCollapsed), { snap: true });
+  }
 
-  $('toggleTreeBtn').addEventListener('click', () => {
+  snapTreeForViewport();
+  delete document.documentElement.dataset.treeInitCollapsed;
+
+  if (narrowTreeMql?.addEventListener) narrowTreeMql.addEventListener('change', snapTreeForViewport);
+  else narrowTreeMql?.addListener?.(snapTreeForViewport);
+  global.addEventListener('pagehide', () => {
+    if (narrowTreeMql?.removeEventListener) narrowTreeMql.removeEventListener('change', snapTreeForViewport);
+    else narrowTreeMql?.removeListener?.(snapTreeForViewport);
+  }, { once: true });
+
+  function toggleTree() {
     if (state.mode !== 'workbench') switchMode('workbench');
     const next = !$('workbenchPane').classList.contains('is-tree-collapsed');
+    if (appearanceBeforeHydration) treeTouchedBeforeHydration = true;
     setTreeCollapsed(next);
-  });
+    if (!isNarrowViewport()) setAppearance({ treeCollapsed: next });
+  }
+
+  $('toggleTreeBtn').addEventListener('click', toggleTree);
   global.addEventListener('keydown', (e) => {
     if (document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape' && state.updateModalOpen) {
@@ -603,9 +657,7 @@
     }
     if ((e.ctrlKey || e.metaKey) && e.key === '\\') {
       e.preventDefault();
-      if (state.mode !== 'workbench') switchMode('workbench');
-      const next = !$('workbenchPane').classList.contains('is-tree-collapsed');
-      setTreeCollapsed(next);
+      toggleTree();
     }
   });
   $('drawerBackdrop').addEventListener('click', () => setTreeCollapsed(true));
@@ -740,7 +792,7 @@
         renderTree();
       } else {
         await openFilePreview(item);
-        if (global.innerWidth < 520) {
+        if (isNarrowViewport()) {
           setTreeCollapsed(true);
         }
       }
@@ -921,7 +973,7 @@
       closeOpenTabsPopover();
     }
     const path = e.composedPath();
-    if (state.stagedPopoverOpen && !path.includes($('stagedCommentsPopover')) && !path.includes($('stagedCommentsBtn'))) {
+    if (state.stagedPopoverOpen && !path.includes($('stagedCommentsPopover')) && !path.includes($('stagedCommentsBtn')) && !path.includes($('collapsedStagedBtn'))) {
       closeStagedPopover();
     }
     if (state.appearancePopoverOpen && !path.includes($('appearancePopover')) && !path.includes($('appearanceBtn'))) {
@@ -990,6 +1042,7 @@
     if (!file?.path || file.canOpenLocal === false) return false;
     if (state.localOpenInFlight) return false;
     state.localOpenInFlight = true;
+    syncPreviewAccessUi(state.activeFile);
     if (triggerBtn) triggerBtn.disabled = true;
     try {
       const res = await apiFetch('/api/file/open-local', {
@@ -1077,6 +1130,7 @@
     if (tabCtxRevealLabel) {
       tabCtxRevealLabel.textContent = t('menu.revealInManager', { manager });
     }
+    fileMenu?.syncAccess?.();
   }
 
   async function revealInFileManager(target, triggerBtn = null) {
@@ -1261,6 +1315,7 @@
       openLocalBtn.title = blockedLocal
         ? t('preview.openLocalUnavailable')
         : t('preview.openLocalTitle');
+      fileMenu.syncAccess();
     }
     const revealBtn = $('previewRevealBtn');
     if (revealBtn) {
@@ -1393,12 +1448,15 @@
     state.activeCleanup = runCleanups;
 
     state.activeFile = file;
+    fileMenu.close();
+    syncChromeCollapseUi();
     state.activeFileSig =
       file.version || (file.mtimeMs ? `${Math.floor(file.mtimeMs)}:${file.size || 0}` : '');
 
     $('previewHeader').classList.remove('is-hidden');
-    $('previewFileIcon').innerHTML = getFileIcon(file, { size: 22 });
+    $('previewFileIcon').innerHTML = getFileIcon(file, { size: 16 });
     $('previewFileName').textContent = file.name;
+    $('previewFileName').title = file.path || file.relPath || file.name;
     $('previewFilePath').textContent = file.relPath || file.path;
     $('previewFilePath').title = file.path;
 
@@ -1854,9 +1912,6 @@
   $('openRootFolderBtn')?.addEventListener('click', (e) => {
     openActiveProjectFolder(e.currentTarget);
   });
-  $('previewSendPathBtn').addEventListener('click', () => {
-    if (state.activeFile) sendFilePathToAgent(state.activeFile);
-  });
 
   // ---------- 在工作区文件树中展开并高亮定位目标文件 ----------
   function stripTrailingSlashes(p) {
@@ -1884,6 +1939,7 @@
     if (!targetKey) return;
 
     switchMode('workbench');
+    if (appearanceBeforeHydration) treeTouchedBeforeHydration = true;
     setTreeCollapsed(false);
 
     const matchedRoot = findContainingRoot(file.path);
@@ -1992,7 +2048,9 @@
       hideQuoteFab();
       return;
     }
-    const text = sel.toString().trim();
+    const text = global.WSMarkdownMath?.extractSelectionText
+      ? global.WSMarkdownMath.extractSelectionText(sel, stage)
+      : sel.toString().trim();
     if (!text || !stage.contains(sel.anchorNode)) {
       hideQuoteFab();
       return;
@@ -2202,6 +2260,7 @@
   let lastRenderedStagedCount = null;
 
   function renderStagedCommentsUi() {
+    syncChromeCollapseUi();
     const n = state.stagedComments.length;
     if (n <= 1) resetStagedClearConfirm();
     const btn = $('stagedCommentsBtn');
@@ -2290,6 +2349,7 @@
     motionClose($('tabContextMenu'));
     state.stagedPopoverOpen = true;
     motionOpen($('stagedCommentsPopover'));
+    syncChromeCollapseUi();
     const btn = $('stagedCommentsBtn');
     btn.setAttribute('aria-expanded', 'true');
     btn.classList.add('is-active');
@@ -2301,10 +2361,11 @@
     if (!state.stagedPopoverOpen) return;
     state.stagedPopoverOpen = false;
     motionClose($('stagedCommentsPopover'));
+    syncChromeCollapseUi();
     const btn = $('stagedCommentsBtn');
     btn.setAttribute('aria-expanded', 'false');
     btn.classList.remove('is-active');
-    if (restoreFocus && !btn.classList.contains('is-hidden')) btn.focus();
+    if (restoreFocus && state.stagedComments.length) stagedTrigger().focus();
   }
 
   $('quoteCommentBtn').addEventListener('click', () => {
@@ -2325,7 +2386,7 @@
     state.pendingQuote = null;
     closeQuoteModal();
     renderStagedCommentsUi();
-    const btn = $('stagedCommentsBtn');
+    const btn = stagedTrigger();
     btn.classList.remove('is-pulse');
     void btn.offsetWidth;
     btn.classList.add('is-pulse');
@@ -2333,10 +2394,12 @@
     showToast(t('staged.added', { count: state.stagedComments.length }));
   });
 
-  $('stagedCommentsBtn').addEventListener('click', () => {
+  function toggleStagedPopover() {
     if (state.stagedPopoverOpen) closeStagedPopover({ restoreFocus: true });
     else openStagedPopover();
-  });
+  }
+  $('stagedCommentsBtn').addEventListener('click', toggleStagedPopover);
+  $('collapsedStagedBtn').addEventListener('click', toggleStagedPopover);
   $('stagedCommentsCloseBtn').addEventListener('click', () => closeStagedPopover({ restoreFocus: true }));
 
   $('stagedCommentsClearBtn').addEventListener('click', () => {
@@ -2442,6 +2505,7 @@
       state.activeCleanup = null;
     }
     state.activeFile = null;
+    syncChromeCollapseUi();
     state.activeFileSig = '';
     state.hasUserClosedAll = true;
 

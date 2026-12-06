@@ -4,7 +4,7 @@
   <p><strong>Bring a full offline document workbench into the Google Antigravity global sidebar</strong></p>
   <p>
     <a href="https://github.com/burnerous/antigravity-sidecar-studio/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v1.5.5-3b82f6?style=flat-square" alt="Release" />
+      <img src="https://img.shields.io/badge/Release-v1.5.10-3b82f6?style=flat-square" alt="Release" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" />
@@ -50,14 +50,14 @@ All core rendering and editing engines are bundled locally with zero external CD
 - **Excel / CSV (`.xlsx` / `.xls` / `.csv`)**: Powered by local SheetJS for parsing and editing, with multi-sheet support, merged-cell anchor protection, frozen headers and first column, live search and column filtering, automatic UTF-8 / GB18030 detection, and RFC 4180 CSV write-back (`.xls` defaults to read-only to prevent formula loss). Selected cell ranges can be quoted directly to AI as Markdown tables.
 - **PowerPoint (`.pptx`)**: Opens instantly via the built-in pure-JS OOXML renderer with in-place editing for text boxes, tables, and speaker notes. In the background, local PowerPoint COM / LibreOffice can generate a cached PDF and upgrade to a pixel-accurate slide view.
 - **PDF (`.pdf`)**: Powered by local `pdfjs-dist` (`isEvalSupported: false`, bundled `cmaps/` and `standard_fonts/`) with on-demand lazy rendering, off-screen canvas memory reclamation, page navigation, zoom, document outline, and text-layer selection.
-- **Markdown & Code**: Features Markdown **Live Edit** (click any rendered block to edit in place, toggle task-list checkboxes directly, double-click the rendered preview to enter editing, quick formatting bar, and cross-block keyboard navigation while keeping untouched blocks, tables, and code blocks byte-for-byte intact), alongside source editing, split preview, and word wrap.
+- **Markdown & Code**: Features Markdown **Live Edit** (click any rendered block to edit in place, toggle task-list checkboxes directly, double-click the rendered preview to enter editing, quick formatting bar, and cross-block keyboard navigation while keeping untouched blocks, tables, and code blocks byte-for-byte intact) and offline KaTeX LaTeX math rendering (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`, with quote selection restoring raw LaTeX), alongside source editing, split preview, and word wrap.
 - **Image Annotation & Editing**: Independent 3-layer non-destructive canvas with a floating bottom toolbar supporting brush, rectangle, ellipse, arrow, inline text, mosaic blur, `#1`/`#2` numbered comment pins, dual-mode eraser (annotation vs. pixel), 8-handle crop/aspect-locked resize/90° rotate/flip, and undo/redo. Supports overwriting the original image, saving a copy, copying to clipboard, or saving an annotated copy alongside the original and sending `#N` coordinate notes to AI (works for both workspace files and active-conversation artifacts).
 - **MP4 Video Preview**: Streams local files via an HTTP Byte-Range endpoint (`/api/file/stream`, supporting `200`/`206`/`416` seeking and large-file streaming) into a native HTML5 `<video>` player with playback speed (`0.5x`–`2x`), loop, mute, resolution/duration/size metadata, keyboard shortcuts (`Space` play/pause, `←`/`→` seek ±5s, `M` mute), tab-switch state restore, one-click timestamp quoting to AI, and incompatible-codec (e.g., HEVC/H.265) hints.
 
 ### Workspace File Tree & Conversation Integration
 
 - **Project File Tree**: Automatically syncs single-root or multi-root workspaces via `window.sidecar.getWorkspaceUris()` and `onWorkspaceChange()`. Supports smooth slide-out expand/collapse, lazy directory loading, fuzzy search (with symlink escape and cycle protection), ignored-directory toggle, automatic watcher reconnection, native `fileView` opening, and quick path copy/send.
-- **Produced Tabs & File Tracking**: Automatically collects conversation-produced documents into a closeable top tab bar with quick-filter tab search, middle-click close, context menu (Reveal in Tree / Close Others / Close to the Right / Close All), and press-and-hold confirmation on **Close All** to prevent accidental clicks. The preview toolbar includes one-click **Reveal in Tree** and **Open Locally** (system default app). Open files auto-refresh within 2 seconds of external changes.
+- **Produced Tabs & File Tracking**: Automatically collects conversation-produced documents into a closeable top tab bar with quick-filter tab search, middle-click close, context menu (Reveal in Tree / Close Others / Close to the Right / Close All), and press-and-hold confirmation on **Close All** to prevent accidental clicks. The preview toolbar includes one-click **Reveal in Tree** and **Reveal in Folder** (system file manager). Open files auto-refresh within 2 seconds of external changes.
 - **Quote-to-AI & Pending Notes Basket**: Selected text or table ranges can be sent straight to AI or staged in the **Pending Notes** basket, supporting multi-document accumulation, persistence across reloads, inline editing, and one-click merged submission.
 
 ### Read-Only Conversation Trajectory Inspector
@@ -82,7 +82,7 @@ All core rendering and editing engines are bundled locally with zero external CD
 
 The offline bundle pre-packages all pure-JS frontend dependencies, works across Windows / macOS / Linux, and requires no `npm install`.
 
-1. Download `antigravity-sidecar-studio-v1.5.5-offline.zip` from the [Releases page](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest).
+1. Download `antigravity-sidecar-studio-v1.5.10-offline.zip` from the [Releases page](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest).
 2. Extract it into the Antigravity global plugins directory:
    - **Windows**: `%USERPROFILE%\.gemini\config\plugins\`
    - **macOS / Linux**: `~/.gemini/config/plugins/`
@@ -108,8 +108,8 @@ The offline bundle pre-packages all pure-JS frontend dependencies, works across 
    ```powershell
    $pluginsDir = Join-Path $env:USERPROFILE ".gemini\config\plugins"
    New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
-   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.5.5-offline.zip"
-   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.5-offline.zip" -OutFile $zipPath
+   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.5.10-offline.zip"
+   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.10-offline.zip" -OutFile $zipPath
    Expand-Archive -Path $zipPath -DestinationPath $pluginsDir -Force
    Remove-Item $zipPath -Force
    ```
@@ -120,7 +120,7 @@ The offline bundle pre-packages all pure-JS frontend dependencies, works across 
    PLUGINS_DIR="$HOME/.gemini/config/plugins"
    mkdir -p "$PLUGINS_DIR"
    curl -fsSL -o /tmp/antigravity-sidecar-studio.zip \
-     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.5-offline.zip"
+     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.10-offline.zip"
    unzip -oq /tmp/antigravity-sidecar-studio.zip -d "$PLUGINS_DIR"
    rm -f /tmp/antigravity-sidecar-studio.zip
    ```
@@ -163,7 +163,7 @@ npm test   # Optional: run local self-tests
 | `.pptx` | Pure-JS instant render + PowerPoint COM PDF cache + in-place edit | Pure-JS instant render + LibreOffice PDF cache + in-place edit | Pure-JS OOXML render + in-place edit |
 | `.docx` | `docx-preview` native layout/in-place edit + `mammoth` + Word COM PDF | `docx-preview` native layout/in-place edit + `mammoth` + LibreOffice PDF | `docx-preview` native layout/in-place edit + `mammoth` |
 | `.xlsx` / `.csv` | Full SheetJS preview + `.xlsx` / `.csv` in-place write-back | Same as left | Same as left |
-| `.pdf` / `.md` / Code | Local `pdf.js` / `marked` / `highlight.js` (identical across platforms) | Same as left | Same as left |
+| `.pdf` / `.md` / Code | Local `pdf.js` / `marked` / `KaTeX` / `highlight.js` (identical across platforms) | Same as left | Same as left |
 | `.png` / `.jpg` / `.webp` / `.svg` | Local 3-layer Canvas preview & annotation editor (identical across platforms) | Same as left | Same as left |
 | `.mp4` | Native HTML5 `<video>` + HTTP Range streaming (identical across platforms) | Same as left | Same as left |
 

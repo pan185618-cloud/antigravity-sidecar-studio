@@ -34,6 +34,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
 import {
+  decodeBase64Payload,
+  MAX_RAW_FILE_BYTES,
+  parseByteRange,
+  validateSaveAsFileName,
+} from './lib/http-helpers.mjs';
+import {
   assertSafeLocalOpenTarget,
   assertSafeRevealTarget,
   buildLocalOpenCommand,
@@ -100,38 +106,9 @@ const FILE_MIME_TYPES = {
 
 const VIDEO_STREAM_MIME_TYPES = { '.mp4': 'video/mp4' };
 const ACTIVE_DOC_EXTS = new Set(['.html', '.htm', '.svg', '.xml', '.xhtml']);
-const SAVE_AS_IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.webp']);
-const MAX_RAW_FILE_BYTES = 128 * 1024 * 1024; // 128 MB safety guard
 const MAX_HASH_VERSION_BYTES = 32 * 1024 * 1024; // 32 MB version digest limit
 const MAX_POST_BODY_BYTES = 180 * 1024 * 1024; // Early HTTP POST body limit (covers base64 up to 128 MiB)
 const UI_PREFS_PATH = '/api/ui/prefs';
-const BASE64_FLAT_RE = /^[A-Za-z0-9+/]+={0,2}$/;
-
-function isValidBase64(str) {
-  return (
-    typeof str === 'string' &&
-    str.length > 0 &&
-    str.length % 4 === 0 &&
-    BASE64_FLAT_RE.test(str)
-  );
-}
-
-function decodeBase64Payload(rawContent) {
-  const cleanB64 = rawContent.replace(/\s+/g, '');
-  if (!isValidBase64(cleanB64)) {
-    throw makeHttpError(400, 'Invalid base64 payload');
-  }
-  const pad = cleanB64.endsWith('==') ? 2 : cleanB64.endsWith('=') ? 1 : 0;
-  const exactBytes = (cleanB64.length / 4) * 3 - pad;
-  if (exactBytes > MAX_RAW_FILE_BYTES) {
-    throw makeHttpError(413, `Payload too large (${exactBytes} bytes)`);
-  }
-  const buf = Buffer.from(cleanB64, 'base64');
-  if (buf.length === 0) {
-    throw makeHttpError(400, 'Refusing to write empty binary payload');
-  }
-  return buf;
-}
 
 function versionFromBuffer(st, buf = null) {
   let digest = 'large';
@@ -348,30 +325,12 @@ export function createStudioServer({
               return;
             }
 
-            const rangeHeader = req.headers.range.trim();
-            const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader);
-            if (rangeHeader.includes(',') || !match || st.size === 0 || (!match[1] && !match[2])) {
+            const parsedRange = parseByteRange(req.headers.range, st.size);
+            if (!parsedRange.ok) {
               rejectRange();
               return;
             }
-            const [, startStr, endStr] = match;
-            let start, end;
-            if (startStr === '') {
-              const suffixLen = Number(endStr);
-              if (!Number.isSafeInteger(suffixLen) || suffixLen <= 0) {
-                rejectRange();
-                return;
-              }
-              start = Math.max(0, st.size - suffixLen);
-              end = st.size - 1;
-            } else {
-              start = Number(startStr);
-              end = endStr === '' ? st.size - 1 : Math.min(Number(endStr), st.size - 1);
-              if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= st.size || start > end) {
-                rejectRange();
-                return;
-              }
-            }
+            const { start, end } = parsedRange;
             res.writeHead(206, {
               ...baseHeaders,
               'Content-Range': `bytes ${start}-${end}/${st.size}`,
@@ -381,7 +340,7 @@ export function createStudioServer({
             else pipeFile({ start, end });
             return;
           }
-          if (dynamicVendorDirHandler && parsedUrl.pathname.startsWith('/vendor/pdfjs/')) {
+          if (dynamicVendorDirHandler && parsedUrl.pathname.startsWith('/vendor/')) {
             const vendorRes = dynamicVendorDirHandler(parsedUrl.pathname);
             if (vendorRes) {
               res.writeHead(vendorRes.status, {
@@ -938,22 +897,7 @@ export function createStudioServer({
           expectFile: true,
         });
 
-        const cleanName = typeof data?.fileName === 'string' ? data.fileName.trim() : '';
-        const invalidWindowsName = process.platform === 'win32' && (
-          /[<>"|?*\u0001-\u001f]/.test(cleanName) ||
-          /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])\s*\./i.test(cleanName)
-        );
-        if (
-          !cleanName || cleanName.length > 180 || /[\0/\\:]/.test(cleanName) ||
-          cleanName === '.' || cleanName === '..' || basename(cleanName) !== cleanName ||
-          invalidWindowsName
-        ) {
-          throw makeHttpError(400, 'Invalid image file name');
-        }
-        const ext = extname(cleanName);
-        if (!SAVE_AS_IMAGE_EXTS.has(ext.toLowerCase())) {
-          throw makeHttpError(400, 'Unsupported image extension (allowed: .png, .jpg, .jpeg, .webp)');
-        }
+        const { cleanName, ext, stem } = validateSaveAsFileName(data?.fileName);
 
         if (typeof data?.content !== 'string') {
           throw makeHttpError(400, 'Missing content');
@@ -964,7 +908,6 @@ export function createStudioServer({
         const buf = decodeBase64Payload(data.content);
 
         const targetDir = dirname(realSource);
-        const stem = cleanName.slice(0, -ext.length);
         const overwrite = data.overwrite === true;
         const autoRename = !overwrite && data.autoRename === true;
         const assertOriginalDirectory = () => {
@@ -1564,7 +1507,13 @@ async function runSelfTests() {
       homeHtml.includes('title="使用本机的默认应用打开"'),
       'index.html must expose local-open tooltip'
     );
+    assert.ok(homeHtml.includes('id="previewRevealBtn"'), 'index.html must include #previewRevealBtn');
     assert.ok(!homeHtml.includes('id="previewOpenNativeBtn"'), 'index.html must replace #previewOpenNativeBtn');
+    assert.ok(!homeHtml.includes('id="previewSendPathBtn"'), 'index.html must remove #previewSendPathBtn');
+    assert.ok(
+      !homeHtml.includes('data-file-action="previewSendPathBtn"'),
+      'index.html must remove previewSendPathBtn from overflow menu'
+    );
     const figQuoteScript = homeHtml.indexOf('<script src="/doc-figure-quote.js"></script>');
     const pdfScript = homeHtml.indexOf('<script src="/previewers/pdf-viewer.js"></script>');
     const docxScript = homeHtml.indexOf('<script src="/previewers/docx-viewer.js"></script>');
@@ -1999,76 +1948,10 @@ async function runSelfTests() {
     assert.equal(healthJson.missingVendorCount, 0, 'Healthy studio must report 0 missing vendors');
     assert.deepEqual(healthJson.missingVendorAssets, [], 'Healthy studio must report empty missingVendorAssets');
 
-    // UI preferences (defaults, authentication, validation, and disk persistence).
-    const prefsUrl = `${base}/api/ui/prefs`;
-    const getUiPrefs = async () => {
-      const response = await fetch(prefsUrl);
-      assert.equal(response.status, 200, 'GET UI preferences');
-      return response.json();
-    };
-    const postUiPrefsJson = (body, auth = true) =>
-      fetch(prefsUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(auth ? { 'X-Sidecar-Token': token } : {}),
-        },
-        body,
-      });
-    const postUiPrefs = (patch, auth = true) => postUiPrefsJson(JSON.stringify(patch), auth);
-    const defaultPrefs = { skin: 'default', prismVariant: 'auto', motion: 'full', externalPreview: 'auto' };
-    assert.deepEqual(await getUiPrefs(), { success: true, prefs: defaultPrefs });
-    assert.equal(studio.uiPrefs.getFilePath(), prefsPath, 'UI preferences stay inside the test root');
-    assert.equal(existsSync(prefsPath), false, 'reading defaults does not create a file');
-
-    const customPrefs = { skin: 'prism', prismVariant: 'warm-charcoal', motion: 'reduced', externalPreview: 'confirm' };
-    const prefsUnauth = await postUiPrefs(customPrefs, false);
-    assert.equal(prefsUnauth.status, 401, 'POST UI preferences requires a token');
-    assert.equal(existsSync(prefsPath), false, 'unauthorized POST does not create a file');
-
-    const prefsSaved = await postUiPrefs(customPrefs);
-    assert.equal(prefsSaved.status, 200, 'POST UI preferences');
-    assert.deepEqual(await prefsSaved.json(), { success: true, prefs: customPrefs });
-    assert.deepEqual(JSON.parse(readFileSync(prefsPath, 'utf8')), customPrefs);
-    assert.deepEqual(await getUiPrefs(), { success: true, prefs: customPrefs });
-    assert.deepEqual(new UiPrefsStore({ dataDir: prefsDataDir }).load(), customPrefs);
-
-    const partialPrefs = await postUiPrefs({ prismVariant: 'daylight-crystal' });
-    const mergedPrefs = { skin: 'prism', prismVariant: 'daylight-crystal', motion: 'reduced', externalPreview: 'confirm' };
-    assert.equal(partialPrefs.status, 200, 'POST partial UI preferences');
-    assert.deepEqual(await partialPrefs.json(), { success: true, prefs: mergedPrefs });
-    const persistedPrefs = readFileSync(prefsPath, 'utf8');
-    assert.deepEqual(JSON.parse(persistedPrefs), mergedPrefs);
-
-    const invalidPrefs = [
-      [{ skin: 'neon' }, 'Invalid skin value'],
-      [{ prismVariant: 'bad' }, 'Invalid prismVariant value'],
-      [{ skin: 'default', motion: 'turbo' }, 'Invalid motion value'],
-      [{ externalPreview: 'always' }, 'Invalid externalPreview value'],
-      [{ foo: 'bar' }, 'Unsupported UI preference key: foo'],
-      [null, 'Invalid UI preferences payload: expected a JSON object'],
-      [[], 'Invalid UI preferences payload: expected a JSON object'],
-    ];
-    for (const [patch, error] of invalidPrefs) {
-      const response = await postUiPrefs(patch);
-      assert.equal(response.status, 400, `rejects UI preferences ${JSON.stringify(patch)}`);
-      assert.deepEqual(await response.json(), { success: false, error });
-      assert.equal(readFileSync(prefsPath, 'utf8'), persistedPrefs);
-    }
-    const malformedPrefs = await postUiPrefsJson('{not-json');
-    assert.equal(malformedPrefs.status, 400, 'rejects malformed UI preferences JSON');
-    const deepPrefs = await postUiPrefsJson(`{"foo":${'['.repeat(12_000)}null${']'.repeat(12_000)}}`);
-    assert.equal(deepPrefs.status, 400, 'rejects deeply nested unknown preferences');
-    assert.equal(readFileSync(prefsPath, 'utf8'), persistedPrefs);
-    assert.deepEqual(await getUiPrefs(), { success: true, prefs: mergedPrefs });
-
-    writeFileSync(prefsPath, JSON.stringify({ skin: 'prism', prismVariant: 'bad', foo: 'bar' }), 'utf8');
-    assert.deepEqual(await getUiPrefs(), {
-      success: true,
-      prefs: { skin: 'prism', prismVariant: 'auto', motion: 'full', externalPreview: 'auto' },
-    });
-    writeFileSync(prefsPath, '{not-json', 'utf8');
-    assert.deepEqual(await getUiPrefs(), { success: true, prefs: defaultPrefs });
+    const { testUiPrefs } = await import('./scripts/test-ui-prefs.mjs');
+    await testUiPrefs({ base, token, store: studio.uiPrefs, prefsPath, prefsDataDir });
+    const { testMarkdownMath } = await import('./scripts/test-markdown-math.mjs');
+    await testMarkdownMath({ base });
 
     // 3. Unauthorized POST must return 401
     const rUnauth = await fetch(`${base}/api/workspace/register`, {
@@ -2483,6 +2366,8 @@ async function runSelfTests() {
     const rCacheOk = await fetch(`${base}/api/doc/cache-pdf?key=${dummyKey}`);
     assert.equal(rCacheOk.status, 200);
     assert.equal(rCacheOk.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(rCacheOk.headers.get('content-disposition'), 'attachment');
+    assert.equal(rCacheOk.headers.get('content-security-policy'), "default-src 'none'; sandbox");
     // Unregister wsDir2 -> cache PDF for wsDir2 must now return 403
     await fetch(`${base}/api/workspace/register`, {
       method: 'POST',
@@ -3269,6 +3154,11 @@ async function runSelfTests() {
 
     // 12. Degraded startup (missing node_modules) -> hot vendor restoration without server restart
     const degradedStudioDir = join(tmpRoot, 'degraded-studio');
+    const manifest = getVendorManifest(degradedStudioDir);
+    const missingVendorCount = manifest.vendorFiles.length + manifest.vendorDirs.length;
+    const katexFont = 'KaTeX_Main-Regular.woff2';
+    const katexFontRoute = `/vendor/katex/fonts/${katexFont}`;
+    const katexTraversal = '/vendor/katex/fonts/..%2F..%2Fpackage.json';
     cpSync(join(__dirname, 'public'), join(degradedStudioDir, 'public'), { recursive: true });
     const degradedStudio = createStudioServer({
       SidecarApp,
@@ -3280,8 +3170,8 @@ async function runSelfTests() {
     assert.ok(degradedStudio.staticInfo.missing.length > 0, 'Degraded startup must record missing vendor assets');
     assert.equal(
       degradedStudio.staticInfo.missingVendorDirs.length,
-      3,
-      'Degraded startup must record all 3 missing pdfjs vendor dirs'
+      4,
+      'Degraded startup must record the three pdfjs directories and the KaTeX font directory'
     );
     try {
       const degradedServer = await degradedStudio.app.run();
@@ -3291,8 +3181,11 @@ async function runSelfTests() {
       assert.equal(rDegHealthBefore.status, 200);
       const degHealthBefore = await rDegHealthBefore.json();
       assert.equal(degHealthBefore.vendorReady, false);
-      assert.equal(degHealthBefore.missingVendorCount, 15);
-      assert.equal(degHealthBefore.missingVendorAssets.length, 15);
+      assert.equal(degHealthBefore.missingVendorCount, missingVendorCount);
+      assert.deepEqual(degHealthBefore.missingVendorAssets, [
+        ...manifest.vendorFiles.map(([route]) => route),
+        ...manifest.vendorDirs.map(([prefix]) => prefix),
+      ]);
       for (const route of degHealthBefore.missingVendorAssets) {
         assert.ok(route.startsWith('/vendor/'), `missingVendorAssets must only expose logical route: ${route}`);
         assert.equal(route.includes('\\'), false, 'missingVendorAssets must not expose Windows paths');
@@ -3302,6 +3195,9 @@ async function runSelfTests() {
         '/vendor/docx-preview.min.js',
         '/vendor/jszip.min.js',
         '/vendor/pdfjs/cmaps/Adobe-GB1-UCS2.bcmap',
+        '/vendor/katex/katex.min.js',
+        '/vendor/katex/katex.min.css',
+        katexFontRoute,
       ]) {
         const res = await fetch(`${degradedBase}${route}`);
         assert.equal(res.status, 503, `Missing vendor route ${route} must return 503 before restore`);
@@ -3311,13 +3207,13 @@ async function runSelfTests() {
       for (const badPath of [
         '/vendor/pdfjs/cmaps/..%2F..%2Fpackage.json',
         '/vendor/pdfjs/cmaps/..%5C..%5Cpackage.json',
+        katexTraversal,
       ]) {
         const res = await fetch(`${degradedBase}${badPath}`);
         assert.equal(res.status, 400, `Path traversal must be rejected: ${badPath}`);
       }
 
       // Populate vendor files on disk WITHOUT restarting degradedStudio
-      const manifest = getVendorManifest(degradedStudioDir);
       for (const [route, diskPath] of manifest.vendorFiles) {
         mkdirSync(dirname(diskPath), { recursive: true });
         const content = route.endsWith('.js')
@@ -3333,6 +3229,9 @@ async function runSelfTests() {
       writeFileSync(join(manifest.vendorDirs[1][1], 'FoxitFixed.pfb'), Buffer.from('pfb'));
       mkdirSync(manifest.vendorDirs[2][1], { recursive: true });
       writeFileSync(join(manifest.vendorDirs[2][1], 'annotation-note.svg'), '<svg/>', 'utf8');
+      mkdirSync(manifest.vendorDirs[3][1], { recursive: true });
+      const fontBytes = Buffer.from('wOF2');
+      writeFileSync(join(manifest.vendorDirs[3][1], katexFont), fontBytes);
 
       const rDocxVendor = await fetch(`${degradedBase}/vendor/docx-preview.min.js`);
       assert.equal(rDocxVendor.status, 200, 'Restored vendor bundle must serve 200 without restart');
@@ -3358,6 +3257,12 @@ async function runSelfTests() {
 
       const rTraversalAfter = await fetch(`${degradedBase}/vendor/pdfjs/cmaps/..%2Fpackage.json`);
       assert.equal(rTraversalAfter.status, 400);
+
+      const rKatexFont = await fetch(`${degradedBase}${katexFontRoute}`);
+      assert.equal(rKatexFont.status, 200, 'Restored KaTeX font must serve 200 without restart');
+      assert.equal(rKatexFont.headers.get('content-type'), 'font/woff2');
+      assert.deepEqual(Buffer.from(await rKatexFont.arrayBuffer()), fontBytes);
+      assert.equal((await fetch(`${degradedBase}${katexTraversal}`)).status, 400);
 
       const rDegHealthAfter = await fetch(`${degradedBase}/api/health`);
       assert.equal(rDegHealthAfter.status, 200);

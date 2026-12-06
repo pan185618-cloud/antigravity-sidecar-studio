@@ -1,6 +1,6 @@
 {
   "name": "antigravity-sidecar-studio",
-  "version": "1.5.5",
+  "version": "1.5.10",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -10,16 +10,22 @@
     "node": ">=20.0.0"
   },
   "scripts": {
-    "test": "node server.mjs --test"
+    "test": "node server.mjs --test && node tests/test-repo-guards.mjs",
+    "test:prop": "node tests/run-property-tests.mjs",
+    "bench": "node tests/bench-hotpaths.mjs"
   },
   "dependencies": {
     "@highlightjs/cdn-assets": "^11.11.1",
     "docx-preview": "^0.4.1",
     "dompurify": "^3.2.4",
     "jszip": "^3.10.1",
+    "katex": "^0.19.1",
     "mammoth": "^1.8.0",
     "marked": "^15.0.7",
     "pdfjs-dist": "3.11.174",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  },
+  "devDependencies": {
+    "jsdom": "25.0.1"
   }
 }

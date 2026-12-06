@@ -280,6 +280,16 @@
       <circle cx="12" cy="16.6" r="1.05" fill="currentColor"/>
     </symbol>
 
+    <symbol id="wsi-ui-more" viewBox="0 0 24 24" fill="currentColor">
+      <circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/>
+    </symbol>
+    <symbol id="wsi-ui-collapse-chrome" viewBox="0 0 24 24">
+      <path d="M4 5h16M6 18l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="wsi-ui-expand-chrome" viewBox="0 0 24 24">
+      <path d="M4 5h16M6 12l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+
     <symbol id="wsi-ui-expand" viewBox="0 0 24 24">
       <path d="M4.5 5.5c0-1.1.9-2 2-2H12v17H6.5a2 2 0 0 1-2-2V5.5zM19.5 5.5c0-1.1-.9-2-2-2H12v17h5.5a2 2 0 0 0 2-2V5.5z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"/>
     </symbol>

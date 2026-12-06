@@ -4,7 +4,7 @@
   <p><strong>把文档工作台装进 Google Antigravity 全局侧边栏</strong></p>
   <p>
     <a href="https://github.com/burnerous/antigravity-sidecar-studio/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v1.5.5-3b82f6?style=flat-square" alt="Release" />
+      <img src="https://img.shields.io/badge/Release-v1.5.10-3b82f6?style=flat-square" alt="Release" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" />
@@ -52,14 +52,14 @@
 - **Excel / CSV (`.xlsx` / `.xls` / `.csv`)**：基于本地 SheetJS 解析与编辑，支持多工作表、合并单元格锚点保护、冻结表头与首列、实时搜索与列筛选、UTF-8 / GB18030 自动识别以及 CSV（RFC 4180）原样写回（`.xls` 为避免公式丢失默认只读）；选中单元格区域可直接转为 Markdown 表格引用发给 AI。
 - **PowerPoint (`.pptx`)**：使用内置纯 JS OOXML 渲染器即时打开，支持文本框、表格与演讲者备注原位编辑写回；后台可调用本机 PowerPoint COM / LibreOffice 生成缓存 PDF，自动切换为像素级幻灯片视图。
 - **PDF (`.pdf`)**：基于本地 `pdfjs-dist`（`isEvalSupported: false`，内置 `cmaps/` 与 `standard_fonts/`），支持按需懒渲染、离屏画布内存回收、翻页、缩放、目录大纲与文本层划词。
-- **Markdown 与代码**：支持 Markdown「预览直编」（点击任意渲染区块原地编辑、直接勾选任务清单复选框、双击排版预览进入编辑、内置快捷格式条与跨块键盘导航，未改区块及表格/代码块字节无损保留），同时提供源码编辑、双栏预览与自动换行。
+- **Markdown 与代码**：支持 Markdown「预览直编」（点击任意渲染区块原地编辑、直接勾选任务清单复选框、双击排版预览进入编辑、内置快捷格式条与跨块键盘导航，未改区块及表格/代码块字节无损保留）与离线 KaTeX 数学公式渲染（`$...$` / `$$...$$` / `\(...\)` / `\[...\]`，划词引用自动还原原始 LaTeX），同时提供源码编辑、双栏预览与自动换行。
 - **图片标注与编辑**：独立三层非破坏性画布与底部悬浮工具栏，支持画笔、矩形、椭圆、箭头、文字、马赛克、`#1/#2` 区域评论图钉、标注/像素双模式擦除、8 手柄裁剪/等比缩放/90° 旋转翻转与撤销重做；支持覆盖原图、另存副本、复制剪贴板，或将标注图保存至同目录并携带坐标批注发给 AI（支持工作区与当前会话产物目录）。
 - **MP4 视频预览**：通过本地 HTTP Byte-Range 接口（`/api/file/stream`，支持 `200`/`206`/`416` 分片拖拽与大文件流式读取）驱动原生 HTML5 `<video>` 播放，支持倍速（`0.5x`–`2x`）、循环、静音、分辨率/时长/体积显示、快捷键（`Space` 播放/暂停、`←`/`→` 快退/快进 5 秒、`M` 静音）、切换标签状态恢复、一键引用时间点发给 AI，以及不兼容编码（如 HEVC/H.265）提示。
 
 ### 工作区文件树与对话联动
 
 - **项目文件树**：通过 `window.sidecar.getWorkspaceUris()` 与 `onWorkspaceChange()` 自动同步单根或多根工作区；支持侧滑展开收起、目录懒加载、模糊搜索（拦截符号链接越界与循环）、忽略目录切换、监听断线自动重连、原生 `fileView` 打开，以及路径快捷复制与发送。
-- **产出标签与文件追踪**：自动汇总对话产出文档并生成顶部可关闭标签栏，支持已打开标签速查过滤、鼠标中键关闭、右键菜单（定位文件 / 关闭其他 / 关闭右侧 / 关闭全部）及顶部「关闭全部」长按防误触确认；预览栏可一键定位当前文件至左侧目录树或使用本机默认应用打开；已打开文件变更后 2 秒内自动刷新。
+- **产出标签与文件追踪**：自动汇总对话产出文档并生成顶部可关闭标签栏，支持已打开标签速查过滤、鼠标中键关闭、右键菜单（定位文件 / 关闭其他 / 关闭右侧 / 关闭全部）及顶部「关闭全部」长按防误触确认；预览栏可一键定位当前文件至左侧目录树或在系统资源管理器中打开所在目录；已打开文件变更后 2 秒内自动刷新。
 - **划词引用与待发批注**：划词或选表后可直接引用发送给 AI，也可先加入「待发批注」暂存篮，支持跨文档叠加多条记录、刷新后保留、内联修改以及一键合并发送。
 
 ### 只读对话轨迹查看器
@@ -84,7 +84,7 @@
 
 离线整合包已预先打包全部纯 JS 离线前端依赖，跨 Windows / macOS / Linux 通用，解压即用，无需运行 `npm install`。
 
-1. 前往 [Releases 页面](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest) 下载 `antigravity-sidecar-studio-v1.5.5-offline.zip`。
+1. 前往 [Releases 页面](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest) 下载 `antigravity-sidecar-studio-v1.5.10-offline.zip`。
 2. 解压到 Antigravity 全局插件目录：
    - **Windows**：`%USERPROFILE%\.gemini\config\plugins\`
    - **macOS / Linux**：`~/.gemini/config/plugins/`
@@ -110,8 +110,8 @@
    ```powershell
    $pluginsDir = Join-Path $env:USERPROFILE ".gemini\config\plugins"
    New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
-   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.5.5-offline.zip"
-   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.5-offline.zip" -OutFile $zipPath
+   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.5.10-offline.zip"
+   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.10-offline.zip" -OutFile $zipPath
    Expand-Archive -Path $zipPath -DestinationPath $pluginsDir -Force
    Remove-Item $zipPath -Force
    ```
@@ -122,7 +122,7 @@
    PLUGINS_DIR="$HOME/.gemini/config/plugins"
    mkdir -p "$PLUGINS_DIR"
    curl -fsSL -o /tmp/antigravity-sidecar-studio.zip \
-     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.5-offline.zip"
+     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.5.10-offline.zip"
    unzip -oq /tmp/antigravity-sidecar-studio.zip -d "$PLUGINS_DIR"
    rm -f /tmp/antigravity-sidecar-studio.zip
    ```
@@ -165,7 +165,7 @@ npm test   # 可选：运行本地自测
 | `.pptx` | 纯 JS 即时渲染 + PowerPoint COM PDF 缓存 + 原位编辑 | 纯 JS 即时渲染 + LibreOffice PDF 缓存 + 原位编辑 | 纯 JS OOXML 渲染 + 原位编辑 |
 | `.docx` | `docx-preview` 原生排版/原位编辑 + `mammoth` + Word COM PDF | `docx-preview` 原生排版/原位编辑 + `mammoth` + LibreOffice PDF | `docx-preview` 原生排版/原位编辑 + `mammoth` |
 | `.xlsx` / `.csv` | SheetJS 全功能预览 + `.xlsx` / `.csv` 原位写回 | 同左 | 同左 |
-| `.pdf` / `.md` / 代码 | 本地 `pdf.js` / `marked` / `highlight.js`（全平台一致） | 同左 | 同左 |
+| `.pdf` / `.md` / 代码 | 本地 `pdf.js` / `marked` / `KaTeX` / `highlight.js`（全平台一致） | 同左 | 同左 |
 | `.png` / `.jpg` / `.webp` / `.svg` | 本地三层 Canvas 预览与标注编辑（全平台一致） | 同左 | 同左 |
 | `.mp4` | 原生 HTML5 `<video>` + HTTP Range 流式传输（全平台一致） | 同左 | 同左 |
 

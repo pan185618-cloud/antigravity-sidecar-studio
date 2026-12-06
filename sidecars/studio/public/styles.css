@@ -665,7 +665,8 @@ input::placeholder, textarea::placeholder {
     visibility 0s linear 0s;
 }
 
-.ws-workbench.is-tree-collapsed .ws-tree-pane {
+.ws-workbench.is-tree-collapsed .ws-tree-pane,
+:root[data-tree-init-collapsed="true"] .ws-workbench .ws-tree-pane {
   margin-left: calc(-1 * clamp(150px, var(--ws-tree-width, 215px), 460px));
   transform: translateX(-12px);
   opacity: 0;
@@ -689,7 +690,8 @@ input::placeholder, textarea::placeholder {
   transition: width 200ms cubic-bezier(0.16, 1, 0.3, 1), opacity 160ms ease, background 0.15s !important;
 }
 
-.ws-workbench.is-tree-collapsed .ws-splitter {
+.ws-workbench.is-tree-collapsed .ws-splitter,
+:root[data-tree-init-collapsed="true"] .ws-workbench .ws-splitter {
   width: 0;
   opacity: 0;
   pointer-events: none;
@@ -725,7 +727,8 @@ input::placeholder, textarea::placeholder {
   .ws-splitter {
     display: none;
   }
-  .ws-workbench.is-tree-collapsed .ws-tree-pane {
+  .ws-workbench.is-tree-collapsed .ws-tree-pane,
+  :root[data-tree-init-collapsed="true"] .ws-workbench .ws-tree-pane {
     margin-left: 0 !important;
     transform: translateX(-105%);
     opacity: 0;
@@ -747,12 +750,17 @@ input::placeholder, textarea::placeholder {
     pointer-events: none;
     transition: opacity 200ms ease, visibility 0s linear 200ms;
   }
-  .ws-workbench:not(.is-tree-collapsed) .ws-drawer-backdrop {
+  :root:not([data-tree-init-collapsed="true"]) .ws-workbench:not(.is-tree-collapsed) .ws-drawer-backdrop {
     opacity: 1;
     visibility: visible;
     pointer-events: auto;
     transition: opacity 200ms ease, visibility 0s linear 0s;
   }
+}
+
+:root[data-tree-init-collapsed="true"] .ws-workbench :is(.ws-tree-pane, .ws-splitter, .ws-drawer-backdrop),
+:root .ws-workbench.is-tree-snapping :is(.ws-tree-pane, .ws-splitter, .ws-drawer-backdrop) {
+  transition: none !important;
 }
 
 .ws-workbench.is-tree-resizing .ws-tree-pane,
@@ -1709,6 +1717,33 @@ input::placeholder, textarea::placeholder {
 .ws-md-body code {
   font-family: var(--ws-font-mono);
   font-size: 0.92em;
+}
+
+.ws-md-body .ws-md-math-block {
+  display: block;
+  text-align: center;
+  margin: 12px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+
+.ws-md-body .ws-md-math-block .katex-display {
+  margin: 0;
+  width: max-content;
+  min-width: 100%;
+}
+
+.ws-md-body .katex {
+  font-size: 1.08em;
+  color: inherit;
+}
+
+.ws-md-body .ws-md-math.is-math-fallback {
+  font-family: var(--ws-font-mono);
+  font-size: 0.95em;
+  color: var(--ws-muted);
+  white-space: pre-wrap;
 }
 
 .ws-md-body blockquote {

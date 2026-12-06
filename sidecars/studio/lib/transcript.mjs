@@ -1,15 +1,10 @@
 import {
-  closeSync,
-  createReadStream,
   existsSync,
-  openSync,
   readdirSync,
-  readSync,
   realpathSync,
   statSync,
 } from 'node:fs';
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import {
   CONV_ID_RE,
   isUnderRoot,
@@ -17,7 +12,17 @@ import {
   normalizeCase,
   uriToLocalPath,
 } from './security.mjs';
+import {
+  getCachedTranscriptObjects,
+  getFullStepOffsets,
+  MAX_FULL_STEP_INDEX_BYTES,
+  parseJsonlLines,
+  readFileSlice,
+  scanFullStepStreaming,
+} from './transcript-jsonl.mjs';
 import { classifyFile, isPreviewableCategory, isPreviewableDocOrMedia } from './workspace.mjs';
+
+export { parseJsonlLines };
 
 const UUID_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(?:lock|pbtxt)$/i;
 const WIN_PATH_RE = /([A-Za-z]:\\[^\s"'`<>|*?]+?\.[A-Za-z0-9]{1,10})/g;
@@ -132,10 +137,15 @@ function getTranscriptFile(appDataDir, convId, full = false) {
   return target;
 }
 
-function resolveCandidateFile(rawCandidate, { workspaceRoots = [], security, appDataDir, convId }) {
+function resolveCandidateFile(rawCandidate, ctx) {
+  const { workspaceRoots = [], security, appDataDir, convId, resolvedCache } = ctx;
   if (!rawCandidate || typeof rawCandidate !== 'string') return null;
   let cleaned = rawCandidate.trim().replace(/^["'`(<]+|[>"'`),.;:!?]+$/g, '');
   if (!cleaned || cleaned.length > 512) return null;
+
+  if (resolvedCache && resolvedCache.has(cleaned)) {
+    return resolvedCache.get(cleaned);
+  }
 
   const tryPaths = [];
   if (/^file:\/\//i.test(cleaned)) {
@@ -149,27 +159,34 @@ function resolveCandidateFile(rawCandidate, { workspaceRoots = [], security, app
     }
   }
 
+  let resolved = null;
   for (const cand of tryPaths) {
     try {
-      const real = security.assertAllowedPath(cand, {
+      resolved = security.assertAllowedPath(cand, {
         appDataDir,
         convId,
         mustExist: true,
         expectFile: true,
       });
-      return real;
+      break;
     } catch {
       // Not allowed or missing
     }
   }
-  return null;
+  if (resolvedCache) resolvedCache.set(cleaned, resolved);
+  return resolved;
 }
 
-function buildFileMeta(absPath, workspaceRoots) {
+function buildFileMeta(absPath, workspaceRoots, metaCache = null) {
+  const cacheKey = metaCache ? normalizeCase(absPath) : '';
+  if (metaCache && metaCache.has(cacheKey)) {
+    return metaCache.get(cacheKey);
+  }
   let st;
   try {
     st = statSync(absPath);
   } catch {
+    if (metaCache) metaCache.set(cacheKey, null);
     return null;
   }
   const name = basename(absPath);
@@ -182,7 +199,7 @@ function buildFileMeta(absPath, workspaceRoots) {
       break;
     }
   }
-  return {
+  const meta = {
     name,
     path: absPath,
     relPath,
@@ -193,6 +210,8 @@ function buildFileMeta(absPath, workspaceRoots) {
     mtimeMs: st.mtimeMs,
     uri: localPathToUri(absPath),
   };
+  if (metaCache) metaCache.set(cacheKey, meta);
+  return meta;
 }
 
 function summarizeToolCall(tc) {
@@ -233,7 +252,7 @@ function extractFilesFromStep(step, ctx) {
     if (!resolved) return;
     const key = normalizeCase(resolved);
     if (!seen.has(key)) {
-      const meta = buildFileMeta(resolved, ctx.workspaceRoots);
+      const meta = buildFileMeta(resolved, ctx.workspaceRoots, ctx.metaCache);
       if (meta) seen.set(key, { ...meta, sourceTool });
     }
   };
@@ -315,111 +334,7 @@ function formatNormalizedStep(step, lineIndex, ctx) {
   };
 }
 
-const transcriptStepCache = new Map(); // convId -> { size, mtimeMs, byteOffset, headHex, tailHex, parsedObjects }
 
-function readFileSlice(filePath, start, end) {
-  const len = Math.max(0, end - start);
-  if (!len) return Buffer.alloc(0);
-  const fd = openSync(filePath, 'r');
-  try {
-    const buf = Buffer.allocUnsafe(len);
-    let totalRead = 0;
-    while (totalRead < len) {
-      const n = readSync(fd, buf, totalRead, len - totalRead, start + totalRead);
-      if (n <= 0) break;
-      totalRead += n;
-    }
-    return totalRead === len ? buf : buf.subarray(0, totalRead);
-  } finally {
-    closeSync(fd);
-  }
-}
-
-function parseJsonlLines(buf, baseOffset = 0) {
-  const objs = [];
-  let pos = 0;
-  let consumedBytes = 0;
-  while (pos < buf.length) {
-    const nlIdx = buf.indexOf(0x0a, pos);
-    const hasNl = nlIdx !== -1;
-    const endPos = hasNl ? nlIdx : buf.length;
-    const lineStr = buf.subarray(pos, endPos).toString('utf8').trim();
-    if (lineStr) {
-      try {
-        const obj = JSON.parse(lineStr);
-        if (obj && typeof obj === 'object') {
-          objs.push(obj);
-          consumedBytes = hasNl ? endPos + 1 : endPos;
-        }
-      } catch {
-        // Incomplete/torn line at tail: stop advancing consumedBytes if at EOF
-        if (hasNl) consumedBytes = endPos + 1;
-      }
-    } else if (hasNl) {
-      consumedBytes = endPos + 1;
-    }
-    if (!hasNl) break;
-    pos = endPos + 1;
-  }
-  return { objs, nextOffset: baseOffset + consumedBytes };
-}
-
-function getCachedTranscriptObjects(appDataDir, conversationId, file, st, { bypassCache = false } = {}) {
-  const key = `${appDataDir}::${conversationId}`;
-  if (bypassCache) {
-    transcriptStepCache.delete(key);
-  }
-  const cached = bypassCache ? null : transcriptStepCache.get(key);
-  const headLen = Math.min(64, st.size);
-  const headHex = headLen > 0 ? readFileSlice(file, 0, headLen).toString('hex') : '';
-
-  if (cached && headHex === cached.headHex && st.size >= cached.byteOffset) {
-    const tailLen = Math.min(64, cached.byteOffset);
-    const tailStart = cached.byteOffset - tailLen;
-    const curTailHex = tailLen > 0 ? readFileSlice(file, tailStart, cached.byteOffset).toString('hex') : '';
-
-    if (curTailHex === cached.tailHex) {
-      if (st.size === cached.size && Math.abs(st.mtimeMs - cached.mtimeMs) < 0.001) {
-        return cached.parsedObjects;
-      }
-      if (st.size > cached.size) {
-        const appendBuf = readFileSlice(file, cached.byteOffset, st.size);
-        const { objs: newObjs, nextOffset } = parseJsonlLines(appendBuf, cached.byteOffset);
-        const parsedObjects = cached.parsedObjects.concat(newObjs);
-        const nextTailLen = Math.min(64, nextOffset);
-        const nextTailHex =
-          nextTailLen > 0
-            ? readFileSlice(file, nextOffset - nextTailLen, nextOffset).toString('hex')
-            : '';
-        transcriptStepCache.set(key, {
-          size: st.size,
-          mtimeMs: st.mtimeMs,
-          byteOffset: nextOffset,
-          headHex,
-          tailHex: nextTailHex,
-          parsedObjects,
-        });
-        return parsedObjects;
-      }
-    }
-  }
-
-  const fullBuf = readFileSlice(file, 0, st.size);
-  const { objs: parsedObjects, nextOffset } = parseJsonlLines(fullBuf, 0);
-  const nextTailLen = Math.min(64, nextOffset);
-  const tailHex =
-    nextTailLen > 0 ? fullBuf.subarray(nextOffset - nextTailLen, nextOffset).toString('hex') : '';
-  if (transcriptStepCache.size > 20) transcriptStepCache.clear();
-  transcriptStepCache.set(key, {
-    size: st.size,
-    mtimeMs: st.mtimeMs,
-    byteOffset: nextOffset,
-    headHex,
-    tailHex,
-    parsedObjects,
-  });
-  return parsedObjects;
-}
 
 export function readTranscriptSteps(
   appDataDir,
@@ -500,7 +415,14 @@ export function readTranscriptSteps(
     };
   }
 
-  const ctx = { workspaceRoots, security, appDataDir, convId: conversationId };
+  const ctx = {
+    workspaceRoots,
+    security,
+    appDataDir,
+    convId: conversationId,
+    resolvedCache: new Map(),
+    metaCache: new Map(),
+  };
   const startFrom = !convChanged && Number.isFinite(afterLine) && afterLine > 0 ? afterLine : 0;
   const reset = startFrom === 0 || parsedObjects.length < startFrom || convChanged;
   const slice = reset ? parsedObjects : parsedObjects.slice(startFrom);
@@ -520,6 +442,8 @@ export function readTranscriptSteps(
   };
 }
 
+
+
 export async function readFullTranscriptStep(appDataDir, requestedId, stepIndex) {
   const { conversationId } = resolveConversationId(appDataDir, requestedId);
   if (!conversationId) return null;
@@ -529,42 +453,33 @@ export async function readFullTranscriptStep(appDataDir, requestedId, stepIndex)
   for (const useFull of [true, false]) {
     const path = getTranscriptFile(appDataDir, conversationId, useFull);
     if (!path || !existsSync(path)) continue;
-
-    const stream = createReadStream(path, { encoding: 'utf8' });
-    const rl = createInterface({ input: stream, crlfDelay: Infinity });
-    let lineCount = 0;
     try {
-      for await (const rawLine of rl) {
-        const line = rawLine.trim();
-        if (!line) continue;
-        let obj;
-        try {
-          obj = JSON.parse(line);
-        } catch {
-          lineCount++;
-          continue;
-        }
-        const idx = Number.isFinite(obj?.step_index) ? obj.step_index : lineCount;
-        if (idx === targetIdx) {
-          rl.close();
-          stream.destroy();
-          return {
-            conversationId,
-            fromFullFile: useFull,
-            step_index: idx,
-            content: typeof obj.content === 'string' ? obj.content : '',
-            thinking: typeof obj.thinking === 'string' ? obj.thinking : '',
-            tool_calls: Array.isArray(obj.tool_calls) ? obj.tool_calls : [],
-            error: typeof obj.error === 'string' ? obj.error : '',
-          };
-        }
-        lineCount++;
+      const st = statSync(path);
+      if (st.size > MAX_FULL_STEP_INDEX_BYTES) {
+        const hit = await scanFullStepStreaming(path, conversationId, useFull, targetIdx);
+        if (hit) return hit;
+        continue;
       }
-    } finally {
-      try {
-        rl.close();
-        stream.destroy();
-      } catch {}
+      const offsets = getFullStepOffsets(path, st);
+      const span = offsets.get(targetIdx);
+      if (!span) continue;
+      const line = readFileSlice(path, span.start, span.end).toString('utf8');
+      const obj = JSON.parse(line);
+      const idx = Number.isFinite(obj?.step_index) ? obj.step_index : targetIdx;
+      if (idx === targetIdx) {
+        return {
+          conversationId,
+          fromFullFile: useFull,
+          step_index: idx,
+          content: typeof obj.content === 'string' ? obj.content : '',
+          thinking: typeof obj.thinking === 'string' ? obj.thinking : '',
+          tool_calls: Array.isArray(obj.tool_calls) ? obj.tool_calls : [],
+          error: typeof obj.error === 'string' ? obj.error : '',
+        };
+      }
+    } catch {
+      const hit = await scanFullStepStreaming(path, conversationId, useFull, targetIdx);
+      if (hit) return hit;
     }
   }
 
@@ -619,11 +534,18 @@ export function extractProducedDocs(
   }
 
   const found = new Map(); // normalizedPath -> docInfo
-  const ctx = { workspaceRoots, security, appDataDir, convId: conversationId };
+  const ctx = {
+    workspaceRoots,
+    security,
+    appDataDir,
+    convId: conversationId,
+    resolvedCache: new Map(),
+    metaCache: new Map(),
+  };
 
   const upsertDoc = (absPath, { tool = '', createdAt = '', stepIndex = 0, priority = 1 }) => {
     const key = normalizeCase(absPath);
-    const meta = buildFileMeta(absPath, workspaceRoots);
+    const meta = buildFileMeta(absPath, workspaceRoots, ctx.metaCache);
     if (!meta) return;
     const prev = found.get(key);
     if (!prev || priority >= prev.priority || meta.mtimeMs > prev.mtimeMs) {

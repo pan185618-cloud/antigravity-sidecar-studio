@@ -65,9 +65,11 @@ export function isIgnoredName(name) {
   return false;
 }
 
+const NAME_COLLATOR = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+
 function sortEntries(a, b) {
   if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-  return a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
+  return NAME_COLLATOR.compare(a.name, b.name);
 }
 
 export function listDirectory(rootPath, dirPath, { showIgnored = false } = {}) {
@@ -122,14 +124,14 @@ export function listDirectory(rootPath, dirPath, { showIgnored = false } = {}) {
   return items;
 }
 
-function fuzzyScore(textLower, queryLower) {
+export function fuzzyScore(textLower, queryLower) {
   if (!queryLower) return 1;
   const idx = textLower.indexOf(queryLower);
   if (idx !== -1) {
-    // Substring match: earlier index & shorter target score higher
+    // Substring match: earlier index & shorter target score higher (range [400, 1000])
     return 1000 - Math.min(idx * 4, 400) - Math.min(textLower.length, 200);
   }
-  // Subsequence match
+  // Subsequence match: strictly below any substring match (range [1, 399])
   let qi = 0;
   let score = 0;
   let consecutive = 0;
@@ -142,7 +144,7 @@ function fuzzyScore(textLower, queryLower) {
       consecutive = 0;
     }
   }
-  return qi === queryLower.length ? score : 0;
+  return qi === queryLower.length ? Math.min(score, 399) : 0;
 }
 
 export function searchWorkspace(
@@ -151,6 +153,7 @@ export function searchWorkspace(
   { showIgnored = false, limit = 100, maxVisited = 8000 } = {}
 ) {
   const q = String(query || '').trim().toLowerCase();
+  const safeLimit = Math.max(0, Math.floor(Number(limit) || 0));
   if (!q) return { items: [], truncated: false, scanned: 0 };
 
   let rootReal = rootPath;
@@ -159,16 +162,17 @@ export function searchWorkspace(
   } catch {}
 
   const matches = [];
-  const queue = [rootPath];
+  const queue = [{ dir: rootPath, dirReal: rootReal, relPrefix: '' }];
+  let qHead = 0;
   const visitedDirs = new Set([normalizeCase(rootReal)]);
   let scanned = 0;
   let truncated = false;
 
-  while (queue.length > 0) {
-    const dir = queue.shift();
+  while (qHead < queue.length) {
+    const node = queue[qHead++];
     let entries;
     try {
-      entries = readdirSync(dir, { withFileTypes: true });
+      entries = readdirSync(node.dir, { withFileTypes: true });
     } catch {
       continue;
     }
@@ -181,37 +185,45 @@ export function searchWorkspace(
       const ignored = isIgnoredName(entry.name);
       if (!showIgnored && ignored) continue;
 
-      const fullPath = join(dir, entry.name);
+      const fullPath = join(node.dir, entry.name);
+      const isSym = entry.isSymbolicLink();
       let isDir = entry.isDirectory();
       let size = 0;
       let mtimeMs = 0;
-      let realTarget = fullPath;
-      try {
-        const lst = lstatSync(fullPath);
-        if (lst.isSymbolicLink()) {
+      let realTarget = '';
+      let statResolved = false;
+
+      if (isSym) {
+        try {
           realTarget = realpathSync(fullPath);
           if (!isUnderRoot(realTarget, rootReal)) continue;
           const st = statSync(realTarget);
           isDir = st.isDirectory();
           size = st.size;
           mtimeMs = st.mtimeMs;
-        } else {
-          isDir = lst.isDirectory();
-          size = lst.size;
-          mtimeMs = lst.mtimeMs;
-          realTarget = fullPath;
+          statResolved = true;
+        } catch {
+          continue;
         }
-      } catch {
-        continue;
       }
       scanned++;
 
-      const relPath = relative(rootPath, fullPath).replace(/\\/g, '/');
+      const relPath = node.relPrefix ? `${node.relPrefix}/${entry.name}` : entry.name;
       const nameScore = fuzzyScore(entry.name.toLowerCase(), q);
       const pathScore = fuzzyScore(relPath.toLowerCase(), q);
       const score = Math.max(nameScore * 2, pathScore);
 
       if (score > 0) {
+        if (!statResolved) {
+          try {
+            const lst = lstatSync(fullPath);
+            isDir = lst.isDirectory();
+            size = lst.size;
+            mtimeMs = lst.mtimeMs;
+          } catch {
+            continue;
+          }
+        }
         matches.push({
           score,
           name: entry.name,
@@ -229,12 +241,12 @@ export function searchWorkspace(
 
       if (isDir) {
         try {
-          const dirReal = realTarget === fullPath ? realpathSync(fullPath) : realTarget;
-          if (isUnderRoot(dirReal, rootReal)) {
+          const dirReal = isSym ? realTarget : join(node.dirReal, entry.name);
+          if (!isSym || isUnderRoot(dirReal, rootReal)) {
             const dKey = normalizeCase(dirReal);
             if (!visitedDirs.has(dKey)) {
               visitedDirs.add(dKey);
-              queue.push(fullPath);
+              queue.push({ dir: fullPath, dirReal, relPrefix: relPath });
             }
           }
         } catch {}
@@ -244,11 +256,11 @@ export function searchWorkspace(
   }
 
   matches.sort((a, b) => b.score - a.score || sortEntries(a, b));
-  const capped = matches.slice(0, limit).map(({ score: _s, ...item }) => item);
+  const capped = matches.slice(0, safeLimit).map(({ score: _s, ...item }) => item);
   return {
     items: capped,
     totalMatches: matches.length,
-    truncated: truncated || matches.length > limit,
+    truncated: truncated || matches.length > safeLimit,
     scanned,
   };
 }

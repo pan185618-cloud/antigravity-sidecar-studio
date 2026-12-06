@@ -86,6 +86,8 @@ export function compareSemver(a, b) {
   const pa = parseSemver(a);
   const pb = parseSemver(b);
   if (!pa || !pb) {
+    if (pa && !pb) return 1;
+    if (!pa && pb) return -1;
     const na = normalizeVersion(a);
     const nb = normalizeVersion(b);
     if (na === nb) return 0;
@@ -111,8 +113,8 @@ export function compareSemver(a, b) {
     const aNum = /^\d+$/.test(ai);
     const bNum = /^\d+$/.test(bi);
     if (aNum && bNum) {
-      const na = Number(ai);
-      const nb = Number(bi);
+      const na = BigInt(ai);
+      const nb = BigInt(bi);
       if (na !== nb) return na > nb ? 1 : -1;
     } else if (aNum !== bNum) {
       return aNum ? -1 : 1;
@@ -155,13 +157,14 @@ export function extractSha256FromBody(releaseBody) {
 }
 
 export function parseSha256Sums(text, assetName) {
+  const targetLower = String(assetName || '').trim().toLowerCase();
+  if (!targetLower) return '';
   const lines = String(text || '').split(/\r?\n/);
-  const targetLower = String(assetName || '').toLowerCase();
   for (const line of lines) {
     const m = /^\s*([0-9a-fA-F]{64})\s+[* ]?(.+?)\s*$/.exec(line);
     if (!m) continue;
     const fileToken = posix.basename(m[2].replace(/\\/g, '/')).toLowerCase();
-    if (!targetLower || fileToken === targetLower) {
+    if (fileToken === targetLower) {
       return m[1].toLowerCase();
     }
   }
@@ -490,6 +493,7 @@ export function extractZipSafely(
     const cdBuf = readRangeSync(fd, cdSize, cdOffset);
     mkdirSync(destDir, { recursive: true });
     const destRootResolved = resolve(destDir);
+    const destRootPrefix = destRootResolved.endsWith(sep) ? destRootResolved : destRootResolved + sep;
     const normalizedRoot = expectedRootPrefix
       ? expectedRootPrefix.endsWith('/')
         ? expectedRootPrefix
@@ -546,7 +550,7 @@ export function extractZipSafely(
 
       if (relPath.endsWith('/')) {
         const targetDir = resolve(destRootResolved, relPath);
-        if (targetDir !== destRootResolved && !targetDir.startsWith(destRootResolved + sep)) {
+        if (targetDir !== destRootResolved && !targetDir.startsWith(destRootPrefix)) {
           throw new Error(`ZIP 解压目录越界: ${rawName}`);
         }
         mkdirSync(targetDir, { recursive: true });
@@ -591,7 +595,7 @@ export function extractZipSafely(
       }
 
       const targetPath = resolve(destRootResolved, relPath);
-      if (!targetPath.startsWith(destRootResolved + sep)) {
+      if (!targetPath.startsWith(destRootPrefix)) {
         throw new Error(`ZIP 解压文件路径越界: ${rawName}`);
       }
       mkdirSync(dirname(targetPath), { recursive: true });

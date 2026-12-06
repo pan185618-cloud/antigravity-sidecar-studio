@@ -1,4 +1,8 @@
 window.WSI18n.register('zh-CN', {
+  'appearance.mdFontSize': 'Markdown 字体大小',
+  'preview.moreActions': '更多文件操作',
+  'preview.collapseChrome': '收起顶部工具栏（Alt+Z）',
+  'preview.expandChrome': '展开顶部工具栏（Alt+Z）',
   'appearance.alabaster': '暖雪花石',
   'appearance.alabasterDesc': 'Warm Alabaster',
   'appearance.autoExternalPreview': '工作区外文档自动只读预览',
@@ -103,8 +107,6 @@ window.WSI18n.register('zh-CN', {
   'preview.pathCopied': '已复制文件路径',
   'preview.refresh': '重新加载当前文档',
   'preview.revealUnavailable': '当前文件处于跨对话或工作区外只读预览，不支持在{manager}中定位',
-  'preview.sendPath': '发路径',
-  'preview.sendPathTitle': '将此文件路径发送给当前对话',
   'quote.action': '引用发给 AI',
   'quote.commentLabel': '附带修改意见或指令（可选）',
   'quote.commentPlaceholder': '例如：请把这一段改写得更精炼，或补充实证数据支持...',

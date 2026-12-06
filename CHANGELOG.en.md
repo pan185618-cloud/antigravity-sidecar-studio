@@ -4,6 +4,55 @@
 
 All notable changes to Sidecar Studio (`antigravity-sidecar-studio`) are documented here. Prebuilt offline archives and SHA-256 checksums for each release are available on [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases).
 
+## [v1.5.10](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.10) (2026-12-06)
+
+- **Persist file tree expand/collapse state (Issue #6)**:
+  - Added the wide-screen (`>= 520px`) `treeCollapsed` preference (default `false`) persisted across both `localStorage` and `/api/ui/prefs` (`ui-prefs.json`), surviving deep-link file opens, panel reloads, and dynamic port changes.
+  - **Narrow drawer decoupling & breakpoint sync**: Narrow viewports (`< 520px`) always boot with the overlay drawer collapsed, and drawer toggles, file clicks, or backdrop clicks never overwrite the persisted wide-screen preference; listening to `matchMedia('(max-width: 519px)')` automatically collapses on wide-to-narrow resize and restores the saved preference on narrow-to-wide resize.
+  - **Temporary reveal & zero-FOUC hydration**: **Locate File** (`revealFileInTree`) temporarily expands the tree for the current session without modifying persisted preferences; `<head>` pre-applies the initial collapsed state with transitionless snapping and hydration race protection, while isolating `applyAppearanceToDom()` from tree collapse state.
+  - **Tests & docs**: Expanded `test-ui-prefs.mjs` and `prop-updater-and-prefs.mjs`, and added JSDOM regression suite `test-tree-collapse.mjs` covering the Issue #6 collapse-persistence invariants.
+
+## [v1.5.9](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.9) (2026-12-05)
+
+- **Security & Implicit Invariant Hardening**:
+  - `security.mjs`: Added `normalizeWinDevicePrefix` to strip/block `\\?\`, `\\.\`, and loopback admin-share (`\\localhost\c$\Windows`) bypasses, and added `resolveWithExistingAncestor` so `assertAllowedPath(..., { mustExist: false })` resolves existing symlink/junction ancestors and blocks non-existent escape paths.
+  - `updater.mjs`: Fixed `compareSemver` transitivity across valid and non-semver strings (stratified total order `V_sem > V_other` with `BigInt` numeric prerelease comparison), required non-empty `assetName` in `parseSha256Sums`, and normalized root-directory prefix checks in `extractZipSafely`.
+  - `local-opener.mjs`, `transcript.mjs`, `workspace.mjs`, and `markdown-math.js`: Ensured `assertSafeLocalOpenTarget` throws `400 HttpError` on non-strings, enforced UTF-8 byte bounds in `appendBounded`, ignored top-level JSON arrays while advancing `parseJsonlLines` offsets, capped `fuzzyScore` subsequence scores below substring matches (`<= 399` vs `[400, 1000]`) with non-negative `limit`, guarded short math placeholders, and prevented multiline backtick code spans from triggering inline `$` math.
+- **Hot-Path Performance Optimizations**:
+  - `transcript.mjs`: Added per-request `resolvedCache` / `metaCache` memoization in `extractProducedDocs` and `readTranscriptSteps`, added byte-offset LRU indexing for `readFullTranscriptStep` (with automatic streaming fallback above `32 MiB`), and switched `getCachedTranscriptObjects` to single-FD reads with LRU eviction.
+  - `workspace.mjs` & `markdown-math.js`: Optimized `searchWorkspace` with an indexed queue, deferred `lstatSync` on non-symlinks, and a shared `Intl.Collator`; bounded `findClosingDelimiter` scans to line/paragraph limits to eliminate quadratic backtracking on unclosed delimiters.
+- **Property-Based Testing & Release Gate**:
+  - Added a zero-dependency property-based testing engine (`sidecars/studio/tests/pbt-engine.mjs`) and 4 regression suites covering `v1.0.0`–`v1.5.8` fixes (`npm run test:prop` and `npm run bench`).
+  - Integrated `npm run test:prop` into `scripts/release.mjs` and excluded `sidecars/studio/tests/` from staged offline release archives.
+
+## [v1.5.8](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.8) (2026-12-05)
+
+- **Fix unresponsive open-tabs quick-switcher button**: Removed the resting `transform: translateY(0)` and permanent `will-change` from `#ws-app :is(.ws-topbar, .ws-produced-strip, #previewHeader)` in `compact-chrome.css` (using `transform: none` at rest and applying `will-change` only during `.is-chrome-animating`), preventing `.ws-produced-strip` from trapping `#openTabsPopover` (and `#closeAllHoldHint`) in a lower stacking context behind `#workbenchPane`.
+- **Streamline preview toolbar & switch "Open Locally" to "Reveal in Folder"**:
+  - Removed the **Send Path** (`#previewSendPathBtn`) button from the preview header and its narrow-mode `⋯` overflow menu (while keeping the file tree's **Quote / Send File Path to AI** actions).
+  - Replaced **Open Locally** with **Reveal in Folder**: runs `explorer.exe /select,"<path>"` on Windows, `open -R` on macOS, and `xdg-open <parentDir>` on Linux. Since revealing a file never executes it, extension-based execution blocking was removed while keeping workspace and active-conversation boundary checks intact; updated bilingual i18n strings and video fallback hints accordingly.
+
+## [v1.5.7](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.7) (2026-12-05)
+
+- **Offline LaTeX math rendering in Markdown preview (KaTeX, Issue #5)**:
+  - Bundled pure-JS offline `katex` (JS, CSS, and local fonts) supporting `$...$`, `$$...$$`, `\(...\)`, and `\[...\]` across **Rendered**, **Live Edit** (monospace block editor with lossless byte/EOL preservation), and **Split** modes, with horizontal scrolling for wide display equations.
+  - Added anti-false-positive guards for inline `$` (skipping currency amounts, env vars, escaped `\$`, and inline/fenced code) and isolated the math extensions from the Release Notes renderer.
+- **Security, graceful fallback & LaTeX-preserving quotes**:
+  - Uses an isolated `marked.Marked()` instance emitting placeholders through the unchanged `DOMPurify` policy (zero whitelist relaxation), followed by `katex.render` with `trust: false`, `throwOnError: false`, and `maxSize: 10` / `maxExpand: 1000`.
+  - Registered `/vendor/katex/katex.min.js`, `katex.min.css`, and `/vendor/katex/fonts/` in `vendorReady` checks and hot-restore routing, with graceful plain-text fallback if `katex` is missing.
+  - Quote selection uses a private `WeakMap` to restore genuine rendered formulas to their original `$...$` / `$$...$$` LaTeX source without MathML duplication or forged `data-ws-math-raw` spoofing.
+- **Packaging & tests**: Added `markdown-math.js` and `test-markdown-math.mjs`; updated `scripts/release.mjs` to run `npm prune --omit=dev` on the staged offline bundle so test-only `devDependencies` are excluded.
+
+## [v1.5.6](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.6) (2026-12-05)
+
+- **Compact & smoothly collapsible header chrome (Issue #4)**:
+  - Tightened the top bar, open-tabs strip, and single-line preview header (full path on filename hover), using CSS container queries (`≤ 540px`) to collapse **Locate File**, **Open Locally**, and **Send Path** into a keyboard-accessible `⋯` overflow menu.
+  - Added an in-place **Collapse / Expand Header** toggle at the trailing end of the document toolbar plus an `Alt+Z` shortcut, featuring smooth intrinsic-size transitions, reduced-motion fallbacks, `inert` focus isolation, and a collapsed-state **Staged Notes** trigger; automatically restores top bars temporarily on the welcome screen and Trajectory view to prevent getting lost, with state persisted to `localStorage` and `/api/ui/prefs`.
+- **Adjustable Markdown font size across all modes (Issue #4)**:
+  - Raised the default Markdown font size to `14px` and added `12px–24px` (`1px` step) customization across Rendered, Inline Edit, Source Edit, Split, and Source views (code blocks and Markdown source follow at `-1px`, leaving non-Markdown code files unchanged).
+  - Provided synchronized `A- / size / A+` controls in both the Markdown subtoolbar and the **Appearance & Language** popover (click the size value to reset to `14px`), with startup pre-injection to prevent flash and persistence to `localStorage` and `/api/ui/prefs`.
+- **Theme parity & internal cleanup**: Full parity across Native Default (dark/light), all 4 Optical Prism palettes, and bilingual `zh-CN`/`en` i18n; extracted `compact-chrome.css`, `compact-chrome.js`, and `test-ui-prefs.mjs`; updated `scripts/check-file-size.mjs` to allow bounded legacy growth and changelogs.
+
 ## [v1.5.5](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.5) (2026-12-01)
 
 - **English / Simplified Chinese UI language switch (Issue #3)**:

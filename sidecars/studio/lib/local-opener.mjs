@@ -257,11 +257,18 @@ export function buildRevealCommand(
   };
 }
 
-function appendBounded(current, chunk) {
-  if (Buffer.byteLength(current, 'utf8') >= MAX_STDIO_BYTES) return current;
+export function appendBounded(current, chunk, maxBytes = MAX_STDIO_BYTES) {
+  const curBytes = Buffer.byteLength(current, 'utf8');
+  if (curBytes >= maxBytes) return current;
   const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
   const next = current + text;
-  return Buffer.byteLength(next, 'utf8') > MAX_STDIO_BYTES ? next.slice(0, MAX_STDIO_BYTES) : next;
+  const buf = Buffer.from(next, 'utf8');
+  if (buf.length <= maxBytes) return next;
+  let end = maxBytes;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) {
+    end -= 1;
+  }
+  return buf.subarray(0, end).toString('utf8');
 }
 
 function runLocalProcessPlan(
@@ -443,3 +450,5 @@ export function revealPathInFileManager(
     resolveMode: () => plan.mode,
   });
 }
+
+export const revealFileInFolder = revealPathInFileManager;

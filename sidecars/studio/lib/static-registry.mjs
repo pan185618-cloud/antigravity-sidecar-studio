@@ -63,11 +63,14 @@ export function getVendorManifest(studioDir) {
     ['/vendor/pdfjs/pdf.min.js', join(nm, 'pdfjs-dist', 'build', 'pdf.min.js')],
     ['/vendor/pdfjs/pdf.worker.min.js', join(nm, 'pdfjs-dist', 'build', 'pdf.worker.min.js')],
     ['/vendor/pdfjs/pdf_viewer.css', join(nm, 'pdfjs-dist', 'web', 'pdf_viewer.css')],
+    ['/vendor/katex/katex.min.js', join(nm, 'katex', 'dist', 'katex.min.js')],
+    ['/vendor/katex/katex.min.css', join(nm, 'katex', 'dist', 'katex.min.css')],
   ];
   const vendorDirs = [
     ['/vendor/pdfjs/cmaps', join(nm, 'pdfjs-dist', 'cmaps')],
     ['/vendor/pdfjs/standard_fonts', join(nm, 'pdfjs-dist', 'standard_fonts')],
     ['/vendor/pdfjs/images', join(nm, 'pdfjs-dist', 'web', 'images')],
+    ['/vendor/katex/fonts', join(nm, 'katex', 'dist', 'fonts')],
   ];
   return { vendorFiles, vendorDirs };
 }
@@ -142,7 +145,7 @@ function walkDirFiles(rootDir, relPosix = '') {
 }
 
 /**
- * Fallback handler for pdf.js asset directories that were missing at startup so
+ * Fallback handler for vendor asset directories that were missing at startup so
  * post-startup `node_modules` restoration serves files immediately without restart.
  */
 export function createDynamicVendorDirHandler(studioDir) {
@@ -307,7 +310,7 @@ export function registerAllStaticAssets(app, ResponseClass, studioDir) {
     count += 1;
   }
 
-  // 4. Vendor directories required by pdf.js (cmaps, standard_fonts, web images)
+  // 4. Vendor asset directories (fonts, cmaps, and web images)
   for (const [prefix, dirPath] of vendorDirs) {
     if (!isNonEmptyDir(dirPath)) {
       missing.push(dirPath);

@@ -6,7 +6,7 @@
   const { apiFetch, createHttpError, escapeHtml } = global.WSShared;
 
   function lexMarkdownBlocks(source) {
-    const marked = global.marked;
+    const marked = global.WSMarkdownMath?.getMarkdownEngine?.(global.marked) || global.marked;
     if (!marked?.lexer) return null;
 
     const spans = [];
@@ -189,6 +189,11 @@
     return tasks;
   }
 
+  function resizeBlockEditor(ta) {
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.max(28, ta.scrollHeight)}px`;
+  }
+
   async function renderTextOrImagePreview(ctx) {
     const {
       file,
@@ -212,10 +217,12 @@
     let justSavedTimer = null;
     let keyHandler = null;
     let disposeLiveView = null;
+    let disposeFontControls = null;
     let flushActiveLiveBlock = null;
 
     const textDestroy = () => {
       destroyed = true;
+      disposeFontControls?.();
       disposeLiveView?.();
       if (autoSaveTimer) clearTimeout(autoSaveTimer);
       if (splitPreviewTimer) clearTimeout(splitPreviewTimer);
@@ -335,7 +342,7 @@
     }
 
     function renderMarkdownInto(article, sourceText = text, { token, renderer } = {}) {
-      const marked = global.marked;
+      const marked = global.WSMarkdownMath?.getMarkdownEngine?.(global.marked) || global.marked;
       if (typeof marked?.parse !== 'function' || typeof global.DOMPurify?.sanitize !== 'function') {
         const err = new Error(t('text.vendor'));
         err.code = 'VENDOR_MISSING';
@@ -414,6 +421,7 @@
         }
       }
 
+      global.WSMarkdownMath?.renderMathInFragment?.(frag);
       article.innerHTML = '';
       article.appendChild(frag);
     }
@@ -449,6 +457,7 @@
       const htmlLines = highlightedHtml.split(/\r?\n/);
       const tbl = document.createElement('table');
       tbl.className = `ws-code-table ${softWrap ? 'is-wrap' : ''}`;
+      if (isMarkdown) tbl.classList.add('is-md-file');
       const tbody = document.createElement('tbody');
 
       const renderLimit = Math.min(htmlLines.length, 6000);
@@ -671,7 +680,7 @@
         const ta = document.createElement('textarea');
         ta.className = 'ws-md-block-editor';
         if (block.type === 'heading') ta.classList.add(`is-heading-${block.depth}`);
-        if (block.type === 'code') ta.classList.add('is-code');
+        if (block.type === 'code' || block.type === 'mathBlock') ta.classList.add('is-code');
         if (block.type === 'blockquote') ta.classList.add('is-quote');
         ta.rows = 1;
         ta.spellcheck = false;
@@ -680,14 +689,9 @@
         const edit = { block, blockEl, textarea: ta, composing: false };
         activeEdit = edit;
 
-        function autoResize() {
-          ta.style.height = 'auto';
-          ta.style.height = `${Math.max(28, ta.scrollHeight)}px`;
-        }
-
         function applyInput() {
           if (activeEdit !== edit) return;
-          autoResize();
+          resizeBlockEditor(ta);
           if (!edit.composing) syncActiveEditor();
         }
 
@@ -753,7 +757,7 @@
           if (activeEdit === edit && dirty && !autoSaveTimer) scheduleAutoSave();
         });
         ta.addEventListener('input', (e) => {
-          if (e.isComposing) autoResize();
+          if (e.isComposing) resizeBlockEditor(ta);
           else applyInput();
         });
         ta.addEventListener('keydown', (e) => {
@@ -786,7 +790,7 @@
 
         blockEl.classList.add('is-editing');
         blockEl.replaceChildren(bar, ta);
-        autoResize();
+        resizeBlockEditor(ta);
         ta.focus({ preventScroll: true });
         const caret = caretPos === 'start' ? 0 : ta.value.length;
         ta.setSelectionRange(caret, caret);
@@ -845,6 +849,7 @@
 
       const ta = document.createElement('textarea');
       ta.className = 'ws-text-editor';
+      if (isMarkdown) ta.classList.add('is-md-file');
       ta.spellcheck = false;
       ta.value = text;
 
@@ -1044,6 +1049,13 @@
       saveBtn.addEventListener('click', () => performSave({ silent: false }));
 
       right.append(autoSaveBtn, saveBtn);
+    }
+
+    if (isMarkdown) {
+      disposeFontControls = global.WSCompactChrome.mountFontControls(right, () => {
+        const editor = stageEl.querySelector('.ws-md-block-editor');
+        if (editor) resizeBlockEditor(editor);
+      });
     }
 
     const copyBtn = document.createElement('button');

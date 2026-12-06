@@ -1,4 +1,7 @@
 window.WSI18n.register('zh-CN', {
+  'text.fontDecrease': '减小 Markdown 字号',
+  'text.fontReset': '将 Markdown 字号重置为 14px',
+  'text.fontIncrease': '增大 Markdown 字号',
   'common.delete': '删除',
   'common.done': '完成',
   'docx.converting': '正在转换 Word PDF...',

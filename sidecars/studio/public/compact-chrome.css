@@ -1,0 +1,211 @@
+/* Document chrome uses the active skin's surfaces and colors. */
+.ws-topbar { padding-block: 4px; }
+.ws-produced-strip { min-height: 29px; padding-block: 2px; }
+
+.ws-preview-pane {
+  container-type: inline-size;
+  container-name: preview-pane;
+}
+
+#previewHeader {
+  position: relative;
+  z-index: 8;
+  flex-wrap: nowrap;
+  padding: 3px 8px;
+  gap: 6px;
+}
+
+#previewFilePath { display: none; }
+.ws-preview-actions { min-width: 0; }
+#previewEngineBadge, #previewAccessBadge {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#previewHeaderMoreWrap { display: none; position: relative; }
+.ws-header-more-menu {
+  position: absolute;
+  inset: calc(100% + 3px) 0 auto auto;
+  min-width: min(170px, 90cqi);
+}
+
+@container preview-pane (max-width: 540px) {
+  #previewLocateTreeBtn, #previewOpenLocalBtn, #previewRevealBtn { display: none; }
+  #previewHeaderMoreWrap { display: flex; }
+  .ws-preview-actions { max-width: 70%; gap: 3px; }
+  .ws-subtoolbar-content .ws-seg button { padding-inline: 5px; }
+  .ws-subtoolbar-content .ws-md-font-controls button { padding-inline: 4px; }
+}
+
+.ws-subtoolbar-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-bottom: 1px solid var(--ws-border);
+  background: var(--ws-card);
+}
+
+:root[data-skin="prism"] .ws-subtoolbar-bar {
+  background: var(--prism-glass-chrome);
+  box-shadow: var(--prism-top-edge);
+}
+
+.ws-subtoolbar-content {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  padding-block: 2px;
+}
+
+.ws-subtoolbar-content > .ws-toolbar-group {
+  flex: none;
+  flex-wrap: nowrap;
+}
+
+.ws-chrome-controls {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+:root {
+  interpolate-size: allow-keywords;
+}
+
+#ws-app :is(.ws-topbar, .ws-produced-strip, #previewHeader) {
+  block-size: auto;
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    block-size 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    min-block-size 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    padding-block 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-bottom-width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 180ms ease,
+    visibility 0s linear 0s;
+}
+
+#ws-app.is-chrome-animating :is(.ws-topbar, .ws-produced-strip, #previewHeader) {
+  overflow: hidden;
+  will-change: block-size, opacity, transform;
+}
+
+#ws-app.is-chrome-collapsed :is(.ws-topbar, .ws-produced-strip, #previewHeader) {
+  block-size: 0;
+  min-block-size: 0;
+  padding-block: 0;
+  border-bottom-width: 0;
+  opacity: 0;
+  transform: translateY(-6px);
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+  box-shadow: none;
+  transition:
+    block-size 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    min-block-size 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    padding-block 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-bottom-width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 160ms ease,
+    visibility 0s linear 240ms;
+}
+
+@supports not (interpolate-size: allow-keywords) {
+  #ws-app :is(.ws-topbar, .ws-produced-strip, #previewHeader) {
+    max-block-size: 72px;
+    transition:
+      max-block-size 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      min-block-size 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      padding-block 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-bottom-width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 180ms ease,
+      visibility 0s linear 0s;
+  }
+
+  #ws-app.is-chrome-collapsed :is(.ws-topbar, .ws-produced-strip, #previewHeader) {
+    max-block-size: 0;
+    transition:
+      max-block-size 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      min-block-size 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      padding-block 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      border-bottom-width 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+      opacity 160ms ease,
+      visibility 0s linear 240ms;
+  }
+}
+
+#stagedCommentsPopover {
+  transition: top 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#toggleChromeBtn svg {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #ws-app :is(.ws-topbar, .ws-produced-strip, #previewHeader, #stagedCommentsPopover, #toggleChromeBtn svg) {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}
+
+:root[data-motion="reduced"] #ws-app :is(.ws-topbar, .ws-produced-strip, #previewHeader, #stagedCommentsPopover, #toggleChromeBtn svg) {
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+}
+
+#ws-app.is-chrome-collapsed #stagedCommentsPopover {
+  top: var(--ws-staged-top, 34px);
+  max-height: min(540px, calc(100% - var(--ws-staged-top, 34px) - 6px));
+}
+
+.ws-md-font-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+}
+
+.ws-md-font-controls button {
+  min-height: 24px;
+  justify-content: center;
+  padding-inline: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-md-font-controls button:disabled { opacity: .48; cursor: default; }
+
+.ws-header-more-menu button:focus-visible,
+.ws-md-font-controls button:focus-visible,
+.ws-chrome-controls button:focus-visible {
+  outline: 2px solid var(--ws-primary);
+  outline-offset: -2px;
+}
+
+.ws-md-body { font-size: var(--ws-md-font-size, 14px); }
+.ws-md-body pre, .ws-md-block-editor.is-code,
+.ws-text-editor.is-md-file, .ws-code-table.is-md-file {
+  font-size: calc(var(--ws-md-font-size, 14px) - 1px);
+}
+
+.ws-md-body pre code { font-size: inherit; }
+
+:root[data-skin="prism"] .ws-header-more-menu { transform-origin: top right; }
+:root[data-skin="prism"] #collapsedStagedBtn.is-pulse:enabled {
+  animation: wsPrismStagedPulse var(--prism-dur-spring) var(--prism-ease-spring);
+}

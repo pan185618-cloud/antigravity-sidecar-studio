@@ -4,6 +4,55 @@
 
 本文件记录 Sidecar Studio（`antigravity-sidecar-studio`）所有正式版本的主要变更。各版本离线整合包与 SHA-256 校验信息请前往对应的 [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases) 页面获取。
 
+## [v1.5.10](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.10) (2026-12-06)
+
+- **记住文件树展开/收起状态（Issue #6）**：
+  - 新增宽屏（`>= 520px`）文件树折叠偏好 `treeCollapsed`（默认 `false`），通过 `localStorage` 与后端 `/api/ui/prefs`（`ui-prefs.json`）双层持久化，跨标签打开、重新加载面板及动态端口变更均不丢失。
+  - **窄屏抽屉解耦与跨断点同步**：窄屏（`< 520px`）下文件树以覆盖式抽屉运行，启动始终收起防遮屏，且窄屏内切换/点选文件/点遮罩不覆写宽屏偏好；监听 `matchMedia('(max-width: 519px)')` 变化，拖窄自动收起抽屉、拉宽自动恢复已记忆的宽屏偏好。
+  - **定位临时展开与首屏防闪烁**：「在文件树中定位」仅当前会话临时展开而不改写长期偏好；`<head>` 同步预置折叠态并在首次服务端回填时采用无过渡 snap + 竞态保护，避免闪烁与覆盖抢先操作，同时确保切换皮肤/字号不误收起临时展开的文件树。
+  - **测试与文档**：补齐 `test-ui-prefs.mjs`、`prop-updater-and-prefs.mjs` 及 JSDOM 端到端回归测试 `test-tree-collapse.mjs`，并固化 Issue #6 的折叠持久化设计约束。
+
+## [v1.5.9](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.9) (2026-12-05)
+
+- **底层安全与隐式不变量加固**：
+  - `security.mjs` 新增 Windows 扩展/设备路径前缀归一化（`normalizeWinDevicePrefix`）与本地环回管理共享拦截（`\\localhost\c$\Windows` 等），并在 `assertAllowedPath(..., { mustExist: false })` 中通过 `resolveWithExistingAncestor` 解析已存在祖先真实路径，彻底封堵尚未创建文件通过符号链接/Junction 逃逸工作区的边界。
+  - `updater.mjs` 修复 `compareSemver` 在规范版本与非规范版本混比时的传递性三元环（建立 `V_sem > V_other` 分层全序并用 `BigInt` 比较数字 prerelease），修复 `parseSha256Sums` 空文件名误匹配首行及 `extractZipSafely` 根目录前缀边界检查。
+  - `local-opener.mjs`、`transcript.mjs`、`workspace.mjs` 与 `markdown-math.js` 分别修复：非字符串目标返回 `400 HttpError`、`appendBounded` 严格按 UTF-8 字节截断、`parseJsonlLines` 排除数组与非对象行推进偏移、`fuzzyScore` 子串匹配严格占优（`[400, 1000]` vs `[1, 399]`）与负数 `limit` 保护、`renderMathInFragment` 短占位符拦截以及行内 `$` 对跨行反引号代码片段的识别。
+- **热点路径性能优化**：
+  - `transcript.mjs`：`extractProducedDocs` 与 `readTranscriptSteps` 引入请求级路径/元数据记忆化缓存（`resolvedCache` / `metaCache`），`readFullTranscriptStep` 引入字节偏移 LRU 索引并保留 `> 32 MiB` 流式回退；`getCachedTranscriptObjects` 改为单 FD 读取与 LRU 淘汰。
+  - `workspace.mjs` & `markdown-math.js`：`searchWorkspace` 采用索引队列、非符号链接先算分再按需 `lstatSync` 及复用 `Intl.Collator`；`markdown-math.js` 对未闭合定界符按段落/换行限界，消除病理输入下的 $O(N^2)$ 回溯。
+- **属性测试工程与发版门禁**：
+  - 新增零依赖属性测试引擎（`sidecars/studio/tests/pbt-engine.mjs`）与 4 套属性回归套件（覆盖 `v1.0.0`–`v1.5.8` 历史缺陷与隐式不变量，支持 `npm run test:prop` 与 `npm run bench`），全面覆盖隐式不变量与反例回归。
+  - 将 `npm run test:prop` 接入 `scripts/release.mjs` 发版门禁，同时打包离线整合包时自动排除 `sidecars/studio/tests/`。
+
+## [v1.5.8](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.8) (2026-12-05)
+
+- **修复标签栏速查按钮点击无反应**：修正 `compact-chrome.css` 中展开态常驻 `transform: translateY(0)` 与 `will-change` 导致 `.ws-produced-strip` 创建低层级层叠上下文的问题，改为展开态 `transform: none` 并仅在 `.is-chrome-animating` 过渡期间启用 `will-change`，使 `#openTabsPopover`（及长按关闭提示）正常浮于工作台之上。
+- **预览栏操作精简与「打开所在目录」升级**：
+  - 移除预览顶栏及窄屏「更多」菜单中的「发路径」按钮（保留文件树内的「引用 / 发送文件路径给 AI」入口）。
+  - 将预览栏「本地打开」改为「打开所在目录 / Reveal in Folder」：Windows 调用 `explorer.exe /select,"<path>"` 直接定位并选中文件，macOS 使用 `open -R`，Linux 使用 `xdg-open` 打开父目录；因不再直接执行文件，同步放开工作区内任意文件类型的目录定位（工作区与对话安全边界校验不变），并同步更新中英双语 i18n 与视频预览提示文案。
+
+## [v1.5.7](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.7) (2026-12-05)
+
+- **Markdown 离线 LaTeX 数学公式渲染（KaTeX，Issue #5）**：
+  - 集成纯 JS 离线 `katex`（含本地 CSS 与字体），支持 `$...$`、`$$...$$`、`\(...\)` 与 `\[...\]`，覆盖只读渲染、行内编辑（Live Edit，数学块自动使用等宽编辑框并保持源码字节/换行无损）与双栏实时预览三种模式，超宽公式支持容器内横向滚动。
+  - 内置行内 `$` 防误伤规则（跳过货币金额、环境变量、转义 `\$` 及行内/围栏代码块），仅作用于文档预览器，保持更新日志弹窗隔离。
+- **安全边界、降级与划词引用还原**：
+  - 采用独立 `marked` 实例输出占位节点，保持 `DOMPurify` 原有白名单零放宽；后置 `katex.render` 启用 `trust: false`、`throwOnError: false` 与 `maxSize: 10` / `maxExpand: 1000` 尺寸限幅。
+  - `/vendor/katex/katex.min.js`、`katex.min.css` 与 `/vendor/katex/fonts/` 纳入 `vendorReady` 健康检查与动态热恢复路由，前端缺失时优雅降级为原始公式文本。
+  - 划词引用通过私有 `WeakMap` 仅映射真实渲染公式，还原原始 `$...$` / `$$...$$` LaTeX 源码（消除 MathML 重复拼接并防御伪造 `data-ws-math-raw` 属性）。
+- **离线发版与测试工程**：新增 `markdown-math.js` 与 `test-markdown-math.mjs` 回归测试；`scripts/release.mjs` 打包离线整合包时自动裁剪测试期 `devDependencies`，避免额外体积膨胀。
+
+## [v1.5.6](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.6) (2026-12-05)
+
+- **顶部工作栏紧凑化与一键平滑折叠（Issue #4）**：
+  - 收紧顶栏、标签栏与单行文档头（悬停文件名查看完整路径），预览区宽度 `≤ 540px` 时通过 CSS 容器查询将「定位文件 / 本地打开 / 发路径」收进 `⋯` 键盘无障碍下拉菜单。
+  - 在文档工具栏右侧新增原地切换的「收起/展开顶部工具栏」按钮与 `Alt+Z` 快捷键，支持平滑过渡动画、减弱动效回退、`inert` 焦点隔离与收起态「待发批注」入口，并在空欢迎页与对话轨迹视图自动临时展开防迷路；折叠偏好持久化至 `localStorage` 与 `/api/ui/prefs`。
+- **Markdown 全模式字号自定义调节（Issue #4）**：
+  - Markdown 正文默认字号提升至 `14px`，支持 `12px–24px`（步进 `1px`）自由调节，覆盖排版预览、预览直编、源码编辑、双栏同屏与源码只读视图（代码块与 Markdown 源码按正文 `-1px` 联动，不影响普通代码文件）。
+  - 在 Markdown 子工具栏与「外观与语言」面板双处同步调节（点击字号数字重置为 `14px`），启动内联脚本提前注入防闪烁并持久化至 `localStorage` 与 `/api/ui/prefs`。
+- **主题适配与工程整理**：完整适配原生默认（深/浅色）与光学棱镜 4 套色板及中英双语 i18n；新增独立模块 `compact-chrome.css` / `compact-chrome.js` 及 `test-ui-prefs.mjs`；优化 `scripts/check-file-size.mjs` 支持历史大文件基线控制与更新日志放行。
+
 ## [v1.5.5](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.5.5) (2026-12-01)
 
 - **界面中英文切换（Issue #3）**：

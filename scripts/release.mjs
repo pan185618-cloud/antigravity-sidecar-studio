@@ -12,9 +12,10 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir, userInfo } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { collectFiles, scanPrivacyViolations } from './check-privacy.mjs';
 import { buildReleaseNotes } from './release-notes.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -144,83 +145,9 @@ function parseArgs(argv) {
   };
 }
 
-function collectFiles(dir, ignoreDirs = new Set()) {
-  const out = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (ignoreDirs.has(entry.name)) continue;
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      out.push(...collectFiles(full, ignoreDirs));
-    } else if (entry.isFile()) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
 function runPrivacyAudit() {
   console.log('[1/6] 执行源码隐私与卫生扫描...');
-  const files = collectFiles(REPO_ROOT, new Set(['.git', 'node_modules', 'cache', '.cache', 'tmp']));
-  const binaryExts = new Set(['.png', '.svg', '.jpg', '.jpeg', '.webp', '.woff', '.woff2', '.ttf', '.wasm', '.bin', '.zip', '.bcmap']);
-  const osUsername = (() => {
-    try {
-      return userInfo().username || '';
-    } catch {
-      return '';
-    }
-  })();
-
-  const checks = [
-    { name: 'legacy-slug', re: new RegExp('workspace' + '-studio', 'i') },
-    { name: 'legacy-title', re: new RegExp('Workspace' + ' Studio', 'i') },
-    { name: 'win-user-path', re: /[A-Za-z]:\\Users\\[^\\\s"'`<>]+\\/i },
-    { name: 'mac-user-path', re: /\/Users\/[^/\s"'`<>]+\// },
-    { name: 'linux-home-path', re: /\/home\/[^/\s"'`<>]+\// },
-  ];
-
-  if (
-    osUsername &&
-    osUsername.length >= 3 &&
-    !['burnerous', 'lu0h1n', 'user', 'admin', 'root', 'node'].includes(osUsername.toLowerCase())
-  ) {
-    const escaped = osUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    checks.push({ name: 'local-os-username', re: new RegExp(escaped, 'i') });
-  }
-
-  const emailRe = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-  const hits = [];
-
-  for (const full of files) {
-    const rel = relative(REPO_ROOT, full).replace(/\\/g, '/');
-    if (
-      rel === 'scripts/release.mjs' ||
-      rel === 'sidecars/studio/package-lock.json' ||
-      rel.startsWith('sidecars/studio/public/previewers/')
-    ) {
-      continue;
-    }
-    const extIdx = rel.lastIndexOf('.');
-    if (extIdx !== -1 && binaryExts.has(rel.slice(extIdx).toLowerCase())) {
-      continue;
-    }
-
-    const lines = readFileSync(full, 'utf8').split(/\r?\n/);
-    lines.forEach((line, idx) => {
-      for (const chk of checks) {
-        if (chk.re.test(line)) {
-          hits.push(`${rel}:${idx + 1} [${chk.name}] ${line.trim()}`);
-        }
-      }
-      const emails = line.match(emailRe) || [];
-      for (const email of emails) {
-        const lower = email.toLowerCase();
-        if (!lower.endsWith('@users.noreply.github.com') && !lower.endsWith('@example.com')) {
-          hits.push(`${rel}:${idx + 1} [raw-email] ${email}`);
-        }
-      }
-    });
-  }
-
+  const hits = scanPrivacyViolations(REPO_ROOT);
   if (hits.length > 0) {
     fail(`隐私与卫生扫描发现 ${hits.length} 处异常:\n  - ${hits.join('\n  - ')}`);
   }
@@ -389,7 +316,7 @@ async function main() {
     console.log(`[3/6] [dry-run] 跳过写入版本号修改（将同步目标设为 ${version}）`);
   }
 
-  console.log('[4/6] 运行 sidecars/studio 自动化自测 (npm test)...');
+  console.log('[4/6] 运行 sidecars/studio 自动化自测 (npm test + test:prop)...');
   const testOut = runNpm(['test'], { cwd: STUDIO_DIR, capture: true });
   const testLine =
     testOut
@@ -397,10 +324,20 @@ async function main() {
       .find((l) => l.includes('ALL PASSED'))
       ?.trim() || 'npm test ALL PASSED';
   const metricMatch = /staticRoutes=\d+,\s*xlsx=[^\s,)]+/.exec(testLine);
+  const propOut = runNpm(['run', 'test:prop'], { cwd: STUDIO_DIR, capture: true });
+  const propLine =
+    propOut
+      .split(/\r?\n/)
+      .find((l) => l.includes('ALL PASSED'))
+      ?.trim() || 'npm run test:prop ALL PASSED';
+  if (!propOut.includes('ALL PASSED')) {
+    fail(`属性测试未通过:\n${propOut}`);
+  }
   const safeTestSummary = metricMatch
-    ? `npm test ALL PASSED (${metricMatch[0]})`
-    : 'npm test ALL PASSED';
+    ? `npm test ALL PASSED (${metricMatch[0]}); prop-tests ALL PASSED`
+    : 'npm test ALL PASSED; prop-tests ALL PASSED';
   console.log(`  ✓ ${safeTestSummary}`);
+  console.log(`  ✓ ${propLine}`);
 
   const tempRoot = mkdtempSync(join(tmpdir(), 'sidecar-release-'));
   try {
@@ -425,10 +362,14 @@ async function main() {
     for (const dirName of ['assets', 'rules', 'skills']) {
       cpSync(join(REPO_ROOT, dirName), join(stagePlugin, dirName), { recursive: true });
     }
+    const testsDir = join(STUDIO_DIR, 'tests');
     cpSync(STUDIO_DIR, join(stagePlugin, 'sidecars', 'studio'), {
       recursive: true,
-      filter: (src) => !/(?:^|[\\/])(\.DS_Store|Thumbs\.db|Desktop\.ini|cache|\.cache|tmp)$/i.test(src),
+      filter: (src) =>
+        src !== testsDir &&
+        !/(?:^|[\\/])(\.DS_Store|Thumbs\.db|Desktop\.ini|cache|\.cache|tmp)$/i.test(src),
     });
+    runNpm(['prune', '--omit=dev'], { cwd: join(stagePlugin, 'sidecars', 'studio') });
 
     const zipStats = createCrossPlatformZip(stageParent, 'antigravity-sidecar-studio', zipPath);
     const zipBytes = statSync(zipPath).size;

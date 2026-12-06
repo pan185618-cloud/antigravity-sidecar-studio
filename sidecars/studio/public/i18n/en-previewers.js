@@ -1,4 +1,7 @@
 window.WSI18n.register('en', {
+  'text.fontDecrease': 'Decrease Markdown font size',
+  'text.fontReset': 'Reset Markdown font size to 14px',
+  'text.fontIncrease': 'Increase Markdown font size',
   'common.delete': 'Delete',
   'common.done': 'Done',
   'docx.converting': 'Converting Word document to PDF…',

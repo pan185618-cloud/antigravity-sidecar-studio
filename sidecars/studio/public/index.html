@@ -44,8 +44,6 @@
       });
     })();
   </script>
-  <link rel="stylesheet" href="/vendor/pdfjs/pdf_viewer.css">
-  <link id="hljs-theme" rel="stylesheet" href="/vendor/hljs-dark.css">
   <script>
     (function () {
       var docEl = document.documentElement;
@@ -54,6 +52,11 @@
         stored = JSON.parse(window.localStorage.getItem('ws-studio-appearance') || 'null');
       } catch (_) {}
 
+      if (window.innerWidth < 520 || (stored && stored.treeCollapsed === true)) {
+        docEl.dataset.treeInitCollapsed = 'true';
+      }
+      var size = stored && stored.mdFontSize;
+      docEl.style.setProperty('--ws-md-font-size', (Number.isInteger(size) && size >= 12 && size <= 24 ? size : 14) + 'px');
       var validSkins = ['default', 'prism'];
       var validVariants = ['auto', 'obsidian-dark', 'warm-charcoal', 'daylight-crystal', 'warm-alabaster'];
       var validMotions = ['full', 'reduced'];
@@ -72,14 +75,18 @@
         var effectiveTheme = resolved === 'daylight-crystal' || resolved === 'warm-alabaster' ? 'light' : 'dark';
         docEl.dataset.prismResolved = resolved;
         docEl.dataset.theme = effectiveTheme;
-        document.getElementById('hljs-theme').href = effectiveTheme === 'light'
-          ? '/vendor/hljs-light.css'
-          : '/vendor/hljs-dark.css';
       }
     })();
   </script>
+  <link rel="stylesheet" href="/vendor/pdfjs/pdf_viewer.css">
+  <link id="hljs-theme" rel="stylesheet" href="/vendor/hljs-dark.css">
+  <script>
+    if (document.documentElement.dataset.theme === 'light') document.getElementById('hljs-theme').href = '/vendor/hljs-light.css';
+  </script>
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/themes/obsidian-prism.css">
+  <link rel="stylesheet" href="/compact-chrome.css">
 </head>
 <body>
   <div id="ws-app">
@@ -222,7 +229,7 @@
       <section id="previewPane" class="ws-preview-pane" aria-label="文档预览区" data-i18n-aria-label="preview.label">
         <div id="previewHeader" class="ws-preview-header is-hidden">
           <div class="ws-preview-fileinfo">
-            <span id="previewFileIcon" class="ws-file-badge" data-ws-icon="other" data-size="22"></span>
+            <span id="previewFileIcon" class="ws-file-badge" data-ws-icon="other" data-size="16"></span>
             <div class="ws-preview-titles">
               <div id="previewFileName" class="ws-preview-filename"></div>
               <div id="previewFilePath" class="ws-preview-filepath"></div>
@@ -241,11 +248,28 @@
             <button id="previewLocateTreeBtn" class="ws-btn-ghost" type="button" title="在左侧文件树中展开目录并高亮定位当前文件" data-i18n-title="preview.locateTitle" data-i18n="preview.locate">定位文件</button>
             <button id="previewOpenLocalBtn" class="ws-btn-ghost" type="button" title="使用本机的默认应用打开" data-i18n-title="preview.openLocalTitle" data-i18n="preview.openLocal">本地打开</button>
             <button id="previewRevealBtn" class="ws-btn-ghost" type="button" title="在访达中显示当前文件">访达显示</button>
-            <button id="previewSendPathBtn" class="ws-btn-ghost" type="button" title="将此文件路径发送给当前对话" data-i18n-title="preview.sendPathTitle" data-i18n="preview.sendPath">发路径</button>
+            <div id="previewHeaderMoreWrap">
+              <button id="previewHeaderMoreBtn" class="ws-icon-btn ws-btn-sm" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="previewHeaderMoreMenu" data-i18n-title="preview.moreActions" data-i18n-aria-label="preview.moreActions">
+                <span data-ws-icon="ui-more" data-size="16"></span>
+              </button>
+              <div id="previewHeaderMoreMenu" class="ws-context-menu ws-header-more-menu is-hidden" role="menu" aria-labelledby="previewHeaderMoreBtn">
+                <button type="button" role="menuitem" tabindex="-1" data-file-action="previewLocateTreeBtn" data-i18n="preview.locate">定位文件</button>
+                <button type="button" role="menuitem" tabindex="-1" data-file-action="previewOpenLocalBtn" data-i18n="preview.openLocal">本地打开</button>
+                <button type="button" role="menuitem" tabindex="-1" data-file-action="previewRevealBtn">访达显示</button>
+              </div>
+            </div>
           </div>
         </div>
 
-        <div id="previewSubtoolbar" class="ws-subtoolbar is-hidden"></div>
+        <div id="previewSubtoolbarBar" class="ws-subtoolbar-bar is-hidden">
+          <div id="previewSubtoolbar" class="ws-subtoolbar-content is-hidden"></div>
+          <div id="previewChromeControls" class="ws-chrome-controls">
+            <button id="collapsedStagedBtn" class="ws-chip-btn ws-staged-btn is-hidden" type="button" aria-controls="stagedCommentsPopover" aria-expanded="false" data-i18n-title="staged.openTitle">
+              <span data-ws-icon="ui-note" data-size="14"></span><span class="ws-badge">0</span>
+            </button>
+            <button id="toggleChromeBtn" class="ws-icon-btn ws-btn-sm" type="button" aria-pressed="false"></button>
+          </div>
+        </div>
 
         <div id="previewStage" class="ws-preview-stage">
           <div id="previewEmptyState" class="ws-empty-welcome">
@@ -452,6 +476,15 @@
           </span>
         </label>
         <div class="ws-appearance-divider" role="separator"></div>
+        <section class="ws-appearance-section" aria-labelledby="appearanceMdSizeLabel">
+          <h3 id="appearanceMdSizeLabel" class="ws-appearance-section-label" data-i18n="appearance.mdFontSize">Markdown 字体大小</h3>
+          <div class="ws-md-font-controls" role="group" data-i18n-aria-label="appearance.mdFontSize">
+            <button type="button" class="ws-btn-ghost" data-font-action="decrease" data-i18n-title="text.fontDecrease">A-</button>
+            <button type="button" class="ws-btn-ghost" data-font-action="reset" data-i18n-title="text.fontReset">14px</button>
+            <button type="button" class="ws-btn-ghost" data-font-action="increase" data-i18n-title="text.fontIncrease">A+</button>
+          </div>
+        </section>
+        <div class="ws-appearance-divider" role="separator"></div>
         <section class="ws-appearance-section" aria-labelledby="interfaceLanguageLabel">
           <h3 id="interfaceLanguageLabel" class="ws-appearance-section-label" data-i18n="language.title">界面语言</h3>
           <div class="ws-appearance-grid ws-appearance-language-grid">
@@ -591,6 +624,7 @@
   <script src="/vendor/xlsx.full.min.js"></script>
   <script src="/vendor/marked.umd.js"></script>
   <script src="/vendor/purify.min.js"></script>
+  <script src="/vendor/katex/katex.min.js"></script>
   <script src="/vendor/highlight.min.js"></script>
   <script src="/vendor/pdfjs/pdf.min.js"></script>
   <script src="/vendor/pdfjs/pdf.worker.min.js"></script>
@@ -611,10 +645,12 @@
   <script src="/previewers/pptx-viewer.js"></script>
   <script src="/previewers/image-viewer.js"></script>
   <script src="/previewers/video-viewer.js"></script>
+  <script src="/previewers/markdown-math.js"></script>
   <script src="/previewers/text-viewer.js"></script>
   <script src="/prism-motion.js"></script>
   <script src="/hold-confirm.js"></script>
   <script src="/trajectory-view.js"></script>
+  <script src="/compact-chrome.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

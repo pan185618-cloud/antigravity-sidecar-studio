@@ -33,6 +33,14 @@ export function normalizeCase(p) {
   return IS_WIN ? p.toLowerCase() : p;
 }
 
+export function normalizeWinDevicePrefix(p) {
+  if (!IS_WIN || typeof p !== 'string') return p;
+  if (/^\\\\\?\\UNC\\/i.test(p)) return '\\\\' + p.slice(8);
+  if (/^\\\\\?\\[A-Za-z]:[\\/]/i.test(p)) return p.slice(4);
+  if (/^\\\\[.?]\\/.test(p)) return '';
+  return p;
+}
+
 export function uriToLocalPath(input) {
   if (typeof input !== 'string') return '';
   let s = input.trim();
@@ -45,8 +53,11 @@ export function uriToLocalPath(input) {
       return '';
     }
   }
+  s = normalizeWinDevicePrefix(s);
+  if (!s) return '';
   try {
-    return resolve(s);
+    const resolved = resolve(s);
+    return normalizeWinDevicePrefix(resolved);
   } catch {
     return '';
   }
@@ -78,10 +89,26 @@ export function makeHttpError(status, message, extra = {}) {
 function tryRealPath(path) {
   if (!path) return '';
   try {
-    return realpathSync(path);
+    return normalizeWinDevicePrefix(realpathSync(path));
   } catch {
     return '';
   }
+}
+
+function resolveWithExistingAncestor(localPath) {
+  if (!localPath) return '';
+  const trailing = [];
+  let cur = localPath;
+  while (!existsSync(cur)) {
+    const parent = dirname(cur);
+    if (parent === cur) return '';
+    trailing.push(basename(cur));
+    cur = parent;
+  }
+  const ancestorReal = tryRealPath(cur);
+  if (!ancestorReal) return '';
+  if (trailing.length === 0) return ancestorReal;
+  return join(ancestorReal, ...trailing.reverse());
 }
 
 function pathSegments(path) {
@@ -117,22 +144,37 @@ function externalPreviewLocalPath(rawPath) {
   const input = rawPath.trim();
   if (!isAbsolute(input) && !/^file:\/\//i.test(input)) return '';
   const local = uriToLocalPath(rawPath);
+  if (!local || /^\\\\[.?]\\/.test(local)) return '';
   return isAbsolute(local) && !local.includes('\0') && local.length <= 4096 ? local : '';
 }
 
+const SYSTEM_ROOTS = (() => {
+  if (!IS_WIN) return ['/etc', '/private/etc', '/proc', '/sys', '/dev'];
+  const sysRoot = resolve(process.env.SystemRoot || 'C:\\Windows');
+  const real = tryRealPath(sysRoot);
+  return real && real !== sysRoot ? [sysRoot, real] : [sysRoot];
+})();
+
 function isBlockedExternalPreviewPath(absPath, appDataDir = '') {
-  const systemRoots = IS_WIN
-    ? [resolve(process.env.SystemRoot || 'C:\\Windows')]
-    : ['/etc', '/private/etc', '/proc', '/sys', '/dev'];
-  if (IS_WIN) systemRoots.push(tryRealPath(systemRoots[0]));
-  if (systemRoots.some((root) => root && isUnderRoot(absPath, root))) return true;
+  const normAbs = normalizeWinDevicePrefix(absPath);
+  if (!normAbs) return true;
+  if (SYSTEM_ROOTS.some((root) => root && isUnderRoot(normAbs, root))) return true;
+  if (IS_WIN && /^\\\\(?:localhost|127\.0\.0\.1)\\(?:admin\$|[a-z]\$\\windows(?:\\|$))/i.test(normAbs)) {
+    return true;
+  }
 
   const brainRoots = getBrainRoots(appDataDir);
   const brainRoot = [brainRoots.local, brainRoots.real]
-    .find((root) => root && isUnderRoot(absPath, root));
-  const sensitivePath = brainRoot ? relative(brainRoot, absPath) : absPath;
-  return pathSegments(sensitivePath).some((segment) => SENSITIVE_PREVIEW_SEGMENTS.has(normalizedSegment(segment)))
-    || pathSegments(absPath).some((segment) => SENSITIVE_PREVIEW_SEGMENTS.has(normalizedSegment(segment)));
+    .find((root) => root && isUnderRoot(normAbs, root));
+  const sensitivePath = brainRoot ? relative(brainRoot, normAbs) : normAbs;
+  if (pathSegments(sensitivePath).some((segment) => SENSITIVE_PREVIEW_SEGMENTS.has(normalizedSegment(segment)))) {
+    return true;
+  }
+  if (sensitivePath !== normAbs
+    && pathSegments(normAbs).some((segment) => SENSITIVE_PREVIEW_SEGMENTS.has(normalizedSegment(segment)))) {
+    return true;
+  }
+  return false;
 }
 
 function parseEnvWorkspaceList() {
@@ -168,6 +210,7 @@ export class SecurityManager {
   #roots = new Map(); // normalizedRealPath -> { path, uri, name }
   #hostLockedRoots = new Map(); // normalizedRealPath -> { path, uri, name }
   #previewFiles = new Map(); // normalizedRealPath -> realPath
+  #cachedRootPaths = [];
   #generation = 0;
 
   constructor({ hostWorkspaceUris } = {}) {
@@ -194,6 +237,7 @@ export class SecurityManager {
     if (this.#roots.size > 0) {
       this.#generation = 1;
     }
+    this.#cachedRootPaths = Array.from(this.#roots.values(), (r) => r.path);
   }
 
   getGeneration() {
@@ -244,6 +288,7 @@ export class SecurityManager {
       }
     }
     this.#roots = next;
+    this.#cachedRootPaths = Array.from(next.values(), (r) => r.path);
     this.#generation += 1;
     return {
       applied: true,
@@ -261,7 +306,7 @@ export class SecurityManager {
   }
 
   getRootPaths() {
-    return this.getRoots().map((r) => r.path);
+    return this.#cachedRootPaths.slice();
   }
 
   getBrainConvDir(appDataDir, convId) {
@@ -432,7 +477,7 @@ export class SecurityManager {
     };
 
     const exists = existsSync(local);
-    const real = exists ? tryRealPath(local) : local;
+    const real = exists ? tryRealPath(local) : resolveWithExistingAncestor(local);
     if (!real || !isTargetAllowed(real, exists)) throw buildOutsideError();
     if (mustExist && !exists) {
       throw makeHttpError(404, 'File or directory not found', { code: 'NOT_FOUND', canRequestExternalPreview: false });

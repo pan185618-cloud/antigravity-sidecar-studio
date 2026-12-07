@@ -4,6 +4,14 @@
 
 All notable changes to Sidecar Studio (`antigravity-sidecar-studio`) are documented here. Prebuilt offline archives and SHA-256 checksums for each release are available on [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases).
 
+## [v1.6.1](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.1) (2026-12-07)
+
+- **Sticky horizontal scrollbar for long Markdown code blocks (Issue #7)**:
+  - Upgraded Markdown `<pre>` code blocks across **Rendered**, **Live Edit** (preview state), and **Split** (right preview pane) into an integrated `overflow: clip` frame with a bottom mirror horizontal scrollbar tray, hiding `<pre>`'s duplicate native horizontal scrollbar while keeping trackpad, `Shift+wheel`, and drag-selection scrolling intact.
+  - **Bidirectional sync & height threshold**: Synchronizes `scrollLeft` bidirectionally between `<pre>` and the mirror track (including narrowed raw HTML `<pre>` viewports and explicit `ltr`/`rtl` directions), collapses the tray to zero height when not overflowing (with a `1px` fractional-DPI tolerance), docks short overflowing blocks statically at the bottom, and enables `position: sticky; bottom: 0` on tall overflowing code blocks (`>= 120px`) so the bar stays reachable until the block bottom enters the viewport.
+  - **Interaction isolation, split preservation & cleanup**: Ignores tray pointer/click/dblclick events so scrolling never accidentally enters edit mode, marks the tray `user-select: none` / `aria-hidden="true"` to keep quote selection clean, recalculates via `ResizeObserver` (with `window.resize` fallback) and Markdown font-size changes, disposes observers and outline cleanly across transitions (`rendered` dblclick → `live`, mode switches, destroy), and preserves code block `scrollLeft` across `split` debounced rebuilds via prefix/suffix/unique-content matching and deferred layout restoration.
+  - **Themes & tests**: Full parity across Native Default and Optical Prism (`obsidian-prism`) dark/light skins and Markdown font scaling without affecting DOCX `.ws-reader-paper pre` or `.ws-code-table`; extracted `markdown-code-scrollbar.js` and added `test-sticky-code-scrollbar.mjs` (6 groups) alongside `test-repo-guards.mjs` (13 checks).
+
 ## [v1.6.0](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.0) (2026-12-06)
 
 - **Dirty-Editor Conflict Safety & Offline Diff Review**:

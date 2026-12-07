@@ -4,6 +4,14 @@
 
 本文件记录 Sidecar Studio（`antigravity-sidecar-studio`）所有正式版本的主要变更。各版本离线整合包与 SHA-256 校验信息请前往对应的 [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases) 页面获取。
 
+## [v1.6.1](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.1) (2026-12-07)
+
+- **Markdown 长代码块水平滚动条支持 `sticky` 吸附视口底部（Issue #7）**：
+  - 为 Markdown 排版预览（`rendered`）、预览直编（`live` 非编辑态）与双栏同屏（`split` 右栏）中的 `<pre>` 代码块升级一体框体（`overflow: clip`）及底部镜像横向滚动条托盘，隐藏 `<pre>` 原生重复滚动条并保留触控板、`Shift+滚轮` 与划词拖拽横向滚动。
+  - **双向同步与高度阈值**：与 `<pre>` 实时双向同步 `scrollLeft`（兼容窄 `<pre>` 视口与 `ltr`/`rtl` 方向），无溢出时隐藏托盘零占高（留 `1px` 分数 DPI 缩放容差），短溢出块保持静态贴底，长代码块（高度 `>= 120px`）自动启用 `position: sticky; bottom: 0` 吸附视口底部并在滚到底端时自然回归。
+  - **编辑隔离、分栏恢复与生命周期清理**：排除托盘点击/双击/指针事件以防误触直编切换，隔离划词引用；接入 `ResizeObserver`（附 `window.resize` 回退）与字号变更重算，切换模式、双击直编切入与销毁时完整清理监听及悬浮大纲；双栏实时编辑防抖重渲染时通过前后缀与唯一内容匹配（含延迟布局恢复）保持各代码块横向滚动位置。
+  - **主题适配与测试**：同步适配原生默认（深/浅色）与光学棱镜（`obsidian-prism`）皮肤及 Markdown 字号联动，隔离 DOCX 与代码源码视图；拆分独立模块 `markdown-code-scrollbar.js` 并新增 `test-sticky-code-scrollbar.mjs`（6 组前端测试）与 `test-repo-guards.mjs`（13 项 CSS/结构守卫）。
+
 ## [v1.6.0](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.0) (2026-12-06)
 
 - **编辑冲突防护与离线版本对比（Diff Review）**：

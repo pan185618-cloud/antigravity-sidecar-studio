@@ -176,6 +176,39 @@ function runRepoGuards() {
   }
   checks += 1;
 
+  // 13. Sticky Markdown code scrollbar layout and theme isolation
+  const cssRules = (path, selector) => {
+    const css = readFileSync(join(PUBLIC_DIR, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = (css.match(/[^{}]+\{[^{}]*\}/g) || [])
+      .filter((block) => block.slice(0, block.indexOf('{')).split(',').some((part) => part.trim() === selector));
+    assert.ok(rules.length, `Missing ${selector} rule in ${path}`);
+    return rules.map((rule) => rule.slice(rule.indexOf('{'))).join('\n');
+  };
+  const wrapperSelector = '.ws-md-body .ws-md-code-block';
+  const wrapper = cssRules('styles.css', wrapperSelector);
+  assert.match(wrapper, /overflow:\s*clip\s*;/, 'Sticky tray must resolve against the pane scrollport');
+  const traySelector = '.ws-md-body .ws-md-code-scrollbar';
+  const tray = cssRules('styles.css', traySelector);
+  assert.match(tray, /user-select:\s*none/);
+  assert.match(tray, /background:\s*var\(--ws-md-code-bg\)/);
+  assert.doesNotMatch(tray, /position:\s*sticky/);
+  const sticky = cssRules('styles.css', traySelector + '.is-sticky');
+  assert.match(sticky, /position:\s*sticky/);
+  assert.match(sticky, /bottom:\s*0\s*;/);
+  const hidden = cssRules('styles.css', traySelector + '[hidden]');
+  assert.match(hidden, /display:\s*none/);
+  const prism = cssRules('themes/obsidian-prism.css', `:root[data-skin="prism"] ${wrapperSelector}`);
+  assert.match(prism, /--ws-md-code-bg:\s*var\(--prism-code-bg\)/);
+  assert.match(prism, /box-shadow:\s*var\(--prism-top-edge\)/);
+  const font = cssRules('compact-chrome.css', wrapperSelector);
+  assert.match(font, /font-size:\s*calc\(var\(--ws-md-font-size/);
+  for (const rules of [wrapper, prism, font]) {
+    assert.doesNotMatch(rules, /[{;]\s*overflow(?:-[xy])?\s*:[^;}]*\b(?:hidden|auto|scroll)\b/i);
+  }
+  assert.match(cssRules('styles.css', `${wrapperSelector} > pre`), /font-size:\s*inherit/);
+  assert.match(cssRules('styles.css', '.ws-md-body .ws-md-code-scroll-spacer'), /height:\s*1px\s*;/);
+  checks += 1;
+
   console.log(`[repo-guards] ALL PASSED (${checks} checks)`);
 }
 

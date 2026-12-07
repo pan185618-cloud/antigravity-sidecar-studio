@@ -695,9 +695,15 @@
   color: var(--prism-link);
 }
 
-:root[data-skin="prism"] :is(.ws-md-body pre, .ws-reader-paper pre, .ws-quote-excerpt, .ws-staged-excerpt) {
+:root[data-skin="prism"] :is(.ws-md-body pre:where(:not(.ws-md-code-block > pre)), .ws-reader-paper pre, .ws-quote-excerpt, .ws-staged-excerpt) {
   background: var(--prism-code-bg);
   border: 1px solid var(--ws-border-strong);
+  box-shadow: var(--prism-top-edge);
+}
+
+:root[data-skin="prism"] .ws-md-body .ws-md-code-block {
+  --ws-md-code-bg: var(--prism-code-bg);
+  border-color: var(--ws-border-strong);
   box-shadow: var(--prism-top-edge);
 }
 

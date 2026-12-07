@@ -198,7 +198,7 @@
 }
 
 .ws-md-body { font-size: var(--ws-md-font-size, 14px); }
-.ws-md-body pre, .ws-md-block-editor.is-code,
+.ws-md-body .ws-md-code-block, .ws-md-body pre:where(:not(.ws-md-code-block > pre)), .ws-md-block-editor.is-code,
 .ws-text-editor.is-md-file, .ws-code-table.is-md-file {
   font-size: calc(var(--ws-md-font-size, 14px) - 1px);
 }

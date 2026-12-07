@@ -58,7 +58,7 @@ input::placeholder, textarea::placeholder {
   display: none !important;
 }
 
-/* iOS / SF Symbols Vector Icon System */
+/* Shared SVG icons and classic file icon effects */
 .ws-svg-icon {
   display: inline-block;
   flex-shrink: 0;
@@ -898,14 +898,11 @@ input::placeholder, textarea::placeholder {
   animation: wsLocatePulse 1.4s ease-out forwards;
 }
 
-.ws-tree-row.is-ignored {
-  opacity: 0.56;
-}
-
 .ws-tree-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 12px;
-  text-align: center;
-  font-size: 10px;
   color: var(--ws-muted);
   flex-shrink: 0;
 }

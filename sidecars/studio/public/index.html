@@ -67,6 +67,7 @@
       docEl.dataset.skin = skin;
       docEl.dataset.prismVariant = prismVariant;
       docEl.dataset.motion = motion;
+      docEl.dataset.fileIconStyle = stored && stored.fileIconStyle === 'classic' ? 'classic' : 'material';
 
       if (skin === 'prism') {
         var resolved = prismVariant === 'auto'
@@ -86,15 +87,21 @@
   <link rel="stylesheet" href="/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/themes/obsidian-prism.css">
+  <link rel="stylesheet" href="/icons.css">
   <link rel="stylesheet" href="/compact-chrome.css">
   <link rel="stylesheet" href="/v2-review.css">
   <link rel="stylesheet" href="/v2-palette.css">
+  <script src="/icons-material-data.js"></script>
+  <script src="/icons-material-actions.js"></script>
+  <script src="/icons-material-files.js"></script>
+  <script src="/icons-classic-files.js"></script>
+  <script src="/icons.js"></script>
 </head>
 <body>
   <div id="ws-app">
     <div id="wsStartupError" class="is-hidden" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;background:#7f1d1d;color:#fecaca;font-size:11.5px;border-bottom:1px solid #ef4444;flex-shrink:0;">
       <span id="wsStartupErrorText" style="min-width:0;overflow:hidden;text-overflow:ellipsis;"></span>
-      <button type="button" onclick="this.parentElement.classList.add('is-hidden')" style="border:none;background:transparent;color:#fecaca;cursor:pointer;font-size:14px;line-height:1;padding:0 4px;" aria-label="关闭错误提示" data-i18n-aria-label="startup.close">&times;</button>
+      <button type="button" onclick="this.parentElement.classList.add('is-hidden')" style="border:none;background:transparent;color:#fecaca;cursor:pointer;font-size:14px;line-height:1;padding:0 4px;" aria-label="关闭错误提示" data-i18n-aria-label="startup.close" data-ws-icon="ui-close" data-size="14">&times;</button>
     </div>
 
     <div id="wsVendorBanner" class="ws-vendor-banner is-hidden" role="alert">
@@ -105,7 +112,7 @@
       <div class="ws-vendor-banner-actions">
         <button id="wsVendorCopyCmdBtn" class="ws-btn-ghost ws-btn-xs" type="button" data-i18n="vendor.copyRepair">复制修复命令</button>
         <button id="wsVendorReloadBtn" class="ws-btn-primary ws-btn-xs" type="button" data-i18n="vendor.reload">重载面板</button>
-        <button id="wsVendorDismissBtn" class="ws-icon-btn ws-btn-sm" type="button" aria-label="收起提示" data-i18n-aria-label="vendor.dismiss">&times;</button>
+        <button id="wsVendorDismissBtn" class="ws-icon-btn ws-btn-sm" type="button" aria-label="收起提示" data-i18n-aria-label="vendor.dismiss" data-ws-icon="ui-close" data-size="14">&times;</button>
       </div>
     </div>
 
@@ -113,10 +120,7 @@
     <header class="ws-topbar">
       <div class="ws-topbar-left">
         <button id="toggleTreeBtn" class="ws-icon-btn" type="button" title="展开/收起文件树 (Ctrl+\\)" data-i18n-title="tree.toggleTitle" aria-label="切换文件树" data-i18n-aria-label="tree.toggle">
-          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="2.5" width="12" height="11" rx="1.8"/>
-            <line x1="6" y1="2.5" x2="6" y2="13.5"/>
-          </svg>
+          <span class="ws-chip-icon" data-ws-icon="ui-sidebar" data-size="15"></span>
         </button>
         <nav class="ws-mode-tabs" role="tablist" aria-label="工作台视图" data-i18n-aria-label="nav.views">
           <button id="tabWorkbench" class="ws-mode-tab is-active" type="button" role="tab" aria-selected="true" data-mode="workbench">
@@ -147,10 +151,7 @@
           <span id="updateDot" class="ws-update-dot is-hidden" aria-hidden="true"></span>
         </button>
         <button id="globalRefreshBtn" class="ws-icon-btn" type="button" title="手动刷新当前视图" data-i18n-title="nav.refreshTitle" aria-label="手动刷新" data-i18n-aria-label="nav.refresh">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/>
-            <path d="M13.5 2.5v2.7h-2.7"/>
-          </svg>
+          <span class="ws-chip-icon" data-ws-icon="ui-refresh" data-size="14"></span>
         </button>
       </div>
     </header>
@@ -170,9 +171,7 @@
             <span class="ws-hold-label">
               <span class="ws-chip-icon" data-ws-icon="ui-close" data-size="11"></span><span data-i18n="tabs.closeAll">关闭全部</span>
             </span>
-            <svg class="ws-hold-check" viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M5 12.5l4.5 4.5L19 7.5"/>
-            </svg>
+            <span class="ws-hold-check-slot" data-ws-icon="hold-check"></span>
           </button>
           <span id="closeAllHoldHint" class="ws-hold-hint" role="status" aria-live="polite"></span>
         </span>
@@ -194,19 +193,13 @@
           <div class="ws-search-wrap">
             <span class="ws-search-icon" data-ws-icon="ui-search" data-size="13"></span>
             <input id="treeSearchInput" type="search" placeholder="搜索文件名或路径..." data-i18n-placeholder="tree.search" autocomplete="off" spellcheck="false">
-            <button id="treeSearchClearBtn" class="ws-clear-x is-hidden" type="button" title="清空搜索" data-i18n-title="tree.clearSearch">&times;</button>
+            <button id="treeSearchClearBtn" class="ws-clear-x is-hidden" type="button" title="清空搜索" data-i18n-title="tree.clearSearch" aria-label="清空搜索" data-i18n-aria-label="tree.clearSearch" data-ws-icon="ui-close" data-size="14"></button>
           </div>
           <button id="toggleIgnoredBtn" class="ws-icon-btn ws-btn-sm" type="button" title="显示/隐藏忽略目录 (.git, node_modules 等)" data-i18n-title="tree.toggleIgnored">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M1.5 8s2.3-4.2 6.5-4.2S14.5 8 14.5 8s-2.3 4.2-6.5 4.2S1.5 8 1.5 8z"/>
-              <circle cx="8" cy="8" r="1.8"/>
-            </svg>
+            <span class="ws-chip-icon" data-ws-icon="ui-eye" data-size="14"></span>
           </button>
           <button id="refreshTreeBtn" class="ws-icon-btn ws-btn-sm" type="button" title="刷新目录树" data-i18n-title="tree.refresh">
-            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/>
-              <path d="M13.5 2.5v2.7h-2.7"/>
-            </svg>
+            <span class="ws-chip-icon" data-ws-icon="ui-refresh" data-size="13"></span>
           </button>
         </div>
 
@@ -238,10 +231,7 @@
             <span id="previewEngineBadge" class="ws-status-pill is-hidden"></span>
             <span id="previewLiveDot" class="ws-live-pill" title="已开启文件变更自动无感刷新" data-i18n-title="preview.liveTitle" data-i18n="preview.live">● 实时</span>
             <button id="previewRefreshBtn" class="ws-icon-btn ws-btn-sm" type="button" title="重新加载当前文档" data-i18n-title="preview.refresh">
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M13.5 8a5.5 5.5 0 1 1-1.35-3.6"/>
-                <path d="M13.5 2.5v2.7h-2.7"/>
-              </svg>
+              <span class="ws-chip-icon" data-ws-icon="ui-refresh" data-size="13"></span>
             </button>
             <button id="previewLocateTreeBtn" class="ws-btn-ghost" type="button" title="在左侧文件树中展开目录并高亮定位当前文件" data-i18n-title="preview.locateTitle" data-i18n="preview.locate">定位文件</button>
             <button id="previewOpenLocalBtn" class="ws-btn-ghost" type="button" title="使用本机的默认应用打开" data-i18n-title="preview.openLocalTitle" data-i18n="preview.openLocal">本地打开</button>
@@ -350,7 +340,7 @@
       <div class="ws-modal">
         <div class="ws-modal-header">
           <h4 id="quoteModalTitle"><span data-ws-icon="ui-quote" data-size="15"></span><span data-i18n="quote.title">引用文档内容给 AI</span></h4>
-          <button id="quoteModalClose" class="ws-icon-btn ws-btn-sm" type="button" aria-label="关闭" data-i18n-aria-label="common.close">&times;</button>
+          <button id="quoteModalClose" class="ws-icon-btn ws-btn-sm" type="button" aria-label="关闭" data-i18n-aria-label="common.close" data-ws-icon="ui-close" data-size="14"></button>
         </div>
         <div class="ws-modal-body">
           <div id="quoteSourceMeta" class="ws-quote-meta"></div>
@@ -378,7 +368,7 @@
         </div>
         <div class="ws-staged-header-actions">
           <button id="stagedCommentsClearBtn" class="ws-btn-ghost ws-btn-xs" type="button" data-i18n="common.clear">清空</button>
-          <button id="stagedCommentsCloseBtn" class="ws-icon-btn ws-btn-sm" type="button" aria-label="关闭" data-i18n-aria-label="common.close">&times;</button>
+          <button id="stagedCommentsCloseBtn" class="ws-icon-btn ws-btn-sm" type="button" aria-label="关闭" data-i18n-aria-label="common.close" data-ws-icon="ui-close" data-size="14"></button>
         </div>
       </div>
       <div id="stagedCommentsList" class="ws-staged-list"></div>
@@ -459,6 +449,26 @@
           </div>
         </section>
         <div class="ws-appearance-divider" role="separator"></div>
+        <section class="ws-appearance-section" aria-labelledby="appearanceFileIconsLabel">
+          <h3 id="appearanceFileIconsLabel" class="ws-appearance-section-label" data-i18n="appearance.fileIcons">文件图标风格</h3>
+          <div class="ws-appearance-grid">
+            <button class="ws-appearance-option" type="button" data-appearance-file-icon-style="material" aria-pressed="true">
+              <span class="ws-appearance-option-meta">
+                <span class="ws-appearance-option-name" data-i18n="appearance.fileIconsMaterial">Material 简约</span>
+                <span class="ws-appearance-option-desc" data-i18n="appearance.fileIconsMaterialDesc">线框图标与柔和实心文件夹</span>
+              </span>
+              <span class="ws-appearance-check" data-ws-icon="ui-check" data-size="14"></span>
+            </button>
+            <button class="ws-appearance-option" type="button" data-appearance-file-icon-style="classic" aria-pressed="false">
+              <span class="ws-appearance-option-meta">
+                <span class="ws-appearance-option-name" data-i18n="appearance.fileIconsClassic">经典彩色方块</span>
+                <span class="ws-appearance-option-desc" data-i18n="appearance.fileIconsClassicDesc">渐变方块与拟物文件夹</span>
+              </span>
+              <span class="ws-appearance-check" data-ws-icon="ui-check" data-size="14"></span>
+            </button>
+          </div>
+        </section>
+        <div class="ws-appearance-divider" role="separator"></div>
         <label class="ws-appearance-toggle-row" for="appearanceReducedMotionInput">
           <input id="appearanceReducedMotionInput" type="checkbox">
           <span class="ws-appearance-toggle-text">
@@ -525,7 +535,7 @@
             <span data-i18n="update.title">Sidecar Studio 更新与反馈</span>
             <span id="updateCurrentBadge" class="ws-update-ver-pill">v—</span>
           </h4>
-          <button id="updateModalClose" class="ws-icon-btn ws-btn-sm" type="button" aria-label="关闭" data-i18n-aria-label="common.close">&times;</button>
+          <button id="updateModalClose" class="ws-icon-btn ws-btn-sm" type="button" aria-label="关闭" data-i18n-aria-label="common.close" data-ws-icon="ui-close" data-size="14"></button>
         </div>
 
         <div class="ws-modal-body ws-update-body">
@@ -616,6 +626,7 @@
     <div id="wsToast" class="ws-toast is-hidden" role="status" aria-live="polite"></div>
   </div>
 
+  <script>window.WSIcons?.hydrate();</script>
   <script src="/vendor/jszip.min.js"></script>
   <script src="/vendor/docx-preview.min.js"></script>
   <script src="/vendor/mammoth.browser.min.js"></script>
@@ -637,7 +648,6 @@
   <script src="/i18n/en-v2.js"></script>
   <script src="/shared.js"></script>
   <script>window.WSI18n && window.WSI18n.applyDom();</script>
-  <script src="/icons.js"></script>
   <script src="/doc-figure-quote.js"></script>
   <script src="/previewers/pdf-viewer.js"></script>
   <script src="/previewers/docx-viewer.js"></script>

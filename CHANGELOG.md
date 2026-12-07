@@ -4,6 +4,14 @@
 
 本文件记录 Sidecar Studio（`antigravity-sidecar-studio`）所有正式版本的主要变更。各版本离线整合包与 SHA-256 校验信息请前往对应的 [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases) 页面获取。
 
+## [v1.6.2](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.2) (2026-12-07)
+
+- **工作台图标体系升级为 Google Material Symbols Rounded（Issue #8）**：
+  - 全量替换工作台 38 个 UI/导航图标与 15 个文件/文件夹/空态 Hero 图标为 **Google Material Symbols Rounded（Weight 400）**，统一收口 `index.html` 6 处散落内联 `<svg>` 及弹窗关闭 `×`、文件树展开箭头 `▸`/`▾`（保留长按确认 `stroke-dashoffset` 动效与插件品牌 Logo `assets/logo.svg` 不变）。
+  - **新版文件树与双皮肤配色**：默认采用柔和实心文件夹（`fill=1`）+ 镂空线框文件（`fill=0`）与低饱和 CSS 分类语义色，彻底移除高饱和 iOS 拟物方块与投影，空态 Hero 改用克制的 52px 圆角卡片承托居中图标；完整适配原生默认（深/浅色）与光学棱镜（`obsidian-prism` 4 套色板），并保障亮色模式下忽略文件夹对比度达标（>= 3:1）。
+  - **支持切回经典彩色文件图标**：在「外观与语言」面板新增「文件图标风格」设置（`fileIconStyle`：`Material 简约` 默认 / `经典彩色方块`），通过 `localStorage` 与 `/api/ui/prefs` 持久化并在首屏同步注入防闪烁；切换仅作用于文件、文件夹与空态 Hero 图标，顶部栏/工具栏/菜单/弹窗 UI 图标始终保持统一 Material 风格，并即时原地刷新已渲染节点。
+  - **100% 离线提取与安全加固**：开发期通过 `@material-symbols/svg-400`（`devDependencies`）与 `scripts/sync-icons.mjs` 按清单 `icons-manifest.json` 提取实际用到的精简离线 SVG Sprite（发布打包裁剪 `devDependencies` 后零新增运行依赖、0 外部请求），附带完整 Apache-2.0 许可声明（`sidecars/studio/THIRD_PARTY_NOTICES.md`）；加固 `WSIcons` 图标名白名单、尺寸与类名校验及预览正文隔离，新增 `test-icons.mjs`（7 项测试）并扩展偏好与集成回归测试。
+
 ## [v1.6.1](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.1) (2026-12-07)
 
 - **Markdown 长代码块水平滚动条支持 `sticky` 吸附视口底部（Issue #7）**：

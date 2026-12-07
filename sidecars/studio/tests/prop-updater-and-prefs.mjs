@@ -9,6 +9,7 @@ import {
   normalizeStoredUiPrefs,
   UiPrefsStore,
   VALID_EXTERNAL_PREVIEWS,
+  VALID_FILE_ICON_STYLES,
   VALID_PRISM_VARIANTS,
   VALID_UI_MOTIONS,
   VALID_UI_SKINS,
@@ -243,6 +244,7 @@ export async function runUpdaterAndPrefsProperties(baseSeed) {
           skin: Arb.elements([...VALID_UI_SKINS, 'bad', 1]),
           prismVariant: Arb.elements([...VALID_PRISM_VARIANTS, 'bad']),
           motion: Arb.elements([...VALID_UI_MOTIONS, 'turbo']),
+          fileIconStyle: Arb.elements([...VALID_FILE_ICON_STYLES, 'colorful', null, undefined]),
           chromeCollapsed: Arb.elements([true, false, 'true', 1]),
           treeCollapsed: Arb.elements([true, false, 'true', 1, null, undefined]),
           mdFontSize: Arb.elements([11, 12, 14, 24, 25, 14.5, '14']),
@@ -257,6 +259,7 @@ export async function runUpdaterAndPrefsProperties(baseSeed) {
         assert.ok(VALID_PRISM_VARIANTS.has(n1.prismVariant));
         assert.ok(VALID_UI_MOTIONS.has(n1.motion));
         assert.ok(VALID_EXTERNAL_PREVIEWS.has(n1.externalPreview));
+        assert.equal(n1.fileIconStyle, raw?.fileIconStyle === 'classic' ? 'classic' : 'material');
         assert.equal(typeof n1.chromeCollapsed, 'boolean');
         assert.equal(n1.treeCollapsed, raw?.treeCollapsed === true);
         assert.ok(Number.isInteger(n1.mdFontSize) && n1.mdFontSize >= 12 && n1.mdFontSize <= 24);
@@ -278,6 +281,7 @@ export async function runUpdaterAndPrefsProperties(baseSeed) {
         { treeCollapsed: null },
         { externalPreview: 'always' },
         { skin: 'unknown' },
+        { fileIconStyle: 'colorful' },
         [],
         null,
       ]),

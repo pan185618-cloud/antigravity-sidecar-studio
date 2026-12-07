@@ -1,0 +1,112 @@
+/* Material file icon colors follow the active surface palette. */
+:root {
+  --ws-icon-folder: #a8a49c;
+  --ws-icon-docx: #8daaca;
+  --ws-icon-xlsx: #8fb5a0;
+  --ws-icon-pptx: #c9aa89;
+  --ws-icon-pdf: #c9999d;
+  --ws-icon-markdown: #a1b5c4;
+  --ws-icon-code: #afa5cc;
+  --ws-icon-media: #c1a3bb;
+}
+
+:root[data-theme="light"] {
+  --ws-icon-folder: #716c62;
+  --ws-icon-docx: #4d6f96;
+  --ws-icon-xlsx: #4e7661;
+  --ws-icon-pptx: #896643;
+  --ws-icon-pdf: #925f65;
+  --ws-icon-markdown: #516d7d;
+  --ws-icon-code: #6b5e8d;
+  --ws-icon-media: #805e79;
+}
+
+:root[data-skin="prism"][data-prism-resolved="obsidian-dark"] {
+  --ws-icon-folder: #a9adbe;
+  --ws-icon-docx: #8ba9d1;
+  --ws-icon-xlsx: #86b4a2;
+  --ws-icon-pptx: #c4a389;
+  --ws-icon-pdf: #cb999f;
+  --ws-icon-markdown: #95adbf;
+  --ws-icon-code: #b1a4d5;
+  --ws-icon-media: #bea2c6;
+}
+
+:root[data-skin="prism"][data-prism-resolved="warm-charcoal"] {
+  --ws-icon-folder: #b9ad94;
+  --ws-icon-docx: #9aaec5;
+  --ws-icon-xlsx: #a0b395;
+  --ws-icon-pptx: #c9a680;
+  --ws-icon-pdf: #c99c98;
+  --ws-icon-markdown: #a8b3b4;
+  --ws-icon-code: #b5a6c7;
+  --ws-icon-media: #c4a3b0;
+}
+
+:root[data-skin="prism"][data-prism-resolved="daylight-crystal"] {
+  --ws-icon-folder: #626e85;
+  --ws-icon-docx: #4a6d9b;
+  --ws-icon-xlsx: #497463;
+  --ws-icon-pptx: #846140;
+  --ws-icon-pdf: #8f5c67;
+  --ws-icon-markdown: #4e6c84;
+  --ws-icon-code: #675b91;
+  --ws-icon-media: #775d85;
+}
+
+:root[data-skin="prism"][data-prism-resolved="warm-alabaster"] {
+  --ws-icon-folder: #766852;
+  --ws-icon-docx: #506d8d;
+  --ws-icon-xlsx: #546f55;
+  --ws-icon-pptx: #86623e;
+  --ws-icon-pdf: #90605c;
+  --ws-icon-markdown: #586d73;
+  --ws-icon-code: #705e88;
+  --ws-icon-media: #7d5e72;
+}
+
+[data-ws-file-icon^="dir"] { --ws-file-icon-color: var(--ws-icon-folder); }
+[data-ws-file-icon="docx"] { --ws-file-icon-color: var(--ws-icon-docx); }
+[data-ws-file-icon="xlsx"] { --ws-file-icon-color: var(--ws-icon-xlsx); }
+[data-ws-file-icon="pptx"] { --ws-file-icon-color: var(--ws-icon-pptx); }
+[data-ws-file-icon="pdf"] { --ws-file-icon-color: var(--ws-icon-pdf); }
+[data-ws-file-icon="markdown"] { --ws-file-icon-color: var(--ws-icon-markdown); }
+[data-ws-file-icon^="code"] { --ws-file-icon-color: var(--ws-icon-code); }
+[data-ws-file-icon="image"],
+[data-ws-file-icon="video"] { --ws-file-icon-color: var(--ws-icon-media); }
+
+.ws-material-file-icon {
+  color: var(--ws-file-icon-color, var(--ws-muted));
+}
+
+.ws-material-file-icon[data-ws-file-icon="hero-workspace"] {
+  padding: 10px;
+  background: var(--ws-card);
+  border: 1px solid var(--ws-border);
+  border-radius: 14px;
+}
+
+.ws-tree-row.is-ignored :is(.ws-tree-name, .ws-tree-sub) {
+  color: var(--ws-muted);
+}
+
+:root[data-theme="light"] .ws-tree-row.is-ignored
+  .ws-tree-icon:has(> .ws-ios-squircle[data-ws-file-icon^="dir"]) {
+  filter: brightness(0.6);
+}
+
+.ws-tree-row.is-expanded .ws-tree-arrow svg {
+  transform: rotate(90deg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(.ws-tree-row, .ws-doc-pill):hover .ws-material-file-icon {
+    color: color-mix(in srgb, var(--ws-file-icon-color, var(--ws-muted)) 84%, var(--ws-fg));
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ws-material-file-icon { transition: color 120ms ease; }
+}
+
+.ws-hold-check-slot { display: contents; }

@@ -18,7 +18,6 @@
   const $ = (id) => document.getElementById(id);
   const WSIcons = global.WSIcons;
   const previewEmptyTemplate = $('previewEmptyState').cloneNode(true);
-  if (WSIcons?.hydrate) WSIcons.hydrate(document);
 
   function motionOpen(el) {
     if (global.WSPrismMotion?.openOverlay) global.WSPrismMotion.openOverlay(el);
@@ -59,6 +58,7 @@
     chromeCollapsed: false,
     treeCollapsed: false,
     mdFontSize: 14,
+    fileIconStyle: 'material',
     externalPreview: 'auto',
   };
 
@@ -70,6 +70,7 @@
       skin: VALID_SKINS.has(raw?.skin) ? raw.skin : DEFAULT_APPEARANCE.skin,
       prismVariant: VALID_PRISM_VARIANTS.has(raw?.prismVariant) ? raw.prismVariant : DEFAULT_APPEARANCE.prismVariant,
       motion: VALID_MOTIONS.has(raw?.motion) ? raw.motion : DEFAULT_APPEARANCE.motion,
+      fileIconStyle: raw?.fileIconStyle === 'classic' ? 'classic' : DEFAULT_APPEARANCE.fileIconStyle,
       externalPreview: VALID_EXTERNAL_PREVIEWS.has(raw?.externalPreview)
         ? raw.externalPreview
         : DEFAULT_APPEARANCE.externalPreview,
@@ -345,11 +346,12 @@
   function applyAppearanceToDom() {
     applyFontSize();
     syncChromeCollapseUi();
-    const { skin, prismVariant, motion } = state.appearance;
+    const { skin, prismVariant, motion, fileIconStyle } = state.appearance;
     const docEl = document.documentElement;
     docEl.dataset.skin = skin;
     docEl.dataset.prismVariant = prismVariant;
     docEl.dataset.motion = motion;
+    WSIcons?.setFileIconStyle?.(fileIconStyle);
 
     let effectiveTheme = state.hostTheme;
     if (skin === 'prism') {
@@ -371,6 +373,9 @@
       const selected = btn.dataset.appearanceSkin === skin
         && (skin === 'default' || btn.dataset.appearanceVariant === prismVariant);
       btn.setAttribute('aria-pressed', String(selected));
+    });
+    $('appearancePopover')?.querySelectorAll('[data-appearance-file-icon-style]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.dataset.appearanceFileIconStyle === fileIconStyle));
     });
     const motionInput = $('appearanceReducedMotionInput');
     if (motionInput) motionInput.checked = motion === 'reduced';
@@ -497,6 +502,9 @@
       skin: btn.dataset.appearanceSkin,
       prismVariant: btn.dataset.appearanceVariant,
     }));
+  });
+  $('appearancePopover').querySelectorAll('[data-appearance-file-icon-style]').forEach((btn) => {
+    btn.addEventListener('click', () => setAppearance({ fileIconStyle: btn.dataset.appearanceFileIconStyle }));
   });
   if (global.WSI18n) {
     const language = global.WSI18n;
@@ -714,13 +722,13 @@
 
     const arrow = document.createElement('span');
     arrow.className = 'ws-tree-arrow';
-    if (item.isDir && !isSearchResult) {
-      arrow.textContent = state.expandedDirs.has(item.path) ? '▾' : '▸';
-    }
+    const hasDisclosure = item.isDir && !isSearchResult;
+    const isExpanded = hasDisclosure && state.expandedDirs.has(item.path);
+    if (hasDisclosure) arrow.innerHTML = WSIcons?.render('ui-chevron-right', { size: 14 }) || '';
+    row.classList.toggle('is-expanded', Boolean(isExpanded));
 
     const icon = document.createElement('span');
     icon.className = 'ws-tree-icon';
-    const isExpanded = Boolean(item.isDir && !isSearchResult && state.expandedDirs.has(item.path));
     icon.innerHTML = getFileIcon(item, { size: 17, expanded: isExpanded });
 
     const name = document.createElement('span');
@@ -1462,7 +1470,9 @@
     global.WSDiffReview?.reset?.();
 
     $('previewHeader').classList.remove('is-hidden');
-    $('previewFileIcon').innerHTML = getFileIcon(file, { size: 16 });
+    const previewFileIcon = $('previewFileIcon');
+    previewFileIcon.removeAttribute('data-ws-icon');
+    previewFileIcon.innerHTML = getFileIcon(file, { size: 16 });
     $('previewFileName').textContent = file.name;
     $('previewFileName').title = file.path || file.relPath || file.name;
     $('previewFilePath').textContent = file.relPath || file.path;
@@ -2342,7 +2352,7 @@
       const remove = document.createElement('button');
       remove.className = 'ws-staged-delete';
       remove.type = 'button';
-      remove.textContent = '×';
+      remove.innerHTML = WSIcons?.render('ui-close', { size: 12 }) || '&times;';
       remove.setAttribute('aria-label', t('staged.remove'));
       remove.addEventListener('click', () => {
         state.stagedComments = state.stagedComments.filter((entry) => entry.id !== item.id);

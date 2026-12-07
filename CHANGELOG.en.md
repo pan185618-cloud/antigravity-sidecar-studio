@@ -4,6 +4,14 @@
 
 All notable changes to Sidecar Studio (`antigravity-sidecar-studio`) are documented here. Prebuilt offline archives and SHA-256 checksums for each release are available on [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases).
 
+## [v1.6.2](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.2) (2026-12-07)
+
+- **Material Symbols Rounded icon library modernization (Issue #8)**:
+  - Replaced all 38 workbench UI/navigation icons and 15 file/folder/empty-hero icons with **Google Material Symbols Rounded (Weight 400)**, consolidating all 6 scattered inline `<svg>` controls in `index.html` plus remaining modal `×` close glyphs and `▸`/`▾` tree disclosure arrows (preserving the hold-to-confirm checkmark `stroke-dashoffset` animation and keeping the plugin brand logo `assets/logo.svg` unchanged).
+  - **Modern file tree hierarchy & theme parity**: Default Material style pairs soft solid folders (`fill=1`) with outline files (`fill=0`), low-saturation semantic CSS colors, and a restrained 52px rounded card badge for the empty-state hero; fully adapted across Native Default (dark/light) and all four Optical Prism (`obsidian-prism`) palettes, maintaining >= 3:1 contrast for ignored folders in light themes.
+  - **Optional Classic file icon toggle**: Added a **File Icon Style** setting (`fileIconStyle`: `Material Minimal` default / `Classic Color Tiles`) in Appearance & Language persisted via `localStorage` and `/api/ui/prefs` with early-boot attribute application; toggling updates file, folder, and empty-hero icons live in place while keeping all toolbar, menu, tab, and modal UI controls consistently on Material Symbols.
+  - **100% offline asset extraction & hardening**: Uses dev-only `@material-symbols/svg-400` and deterministic `scripts/sync-icons.mjs` + `icons-manifest.json` to bundle only the required SVG sprites with zero runtime dependencies or external requests after `npm prune --omit=dev`, shipping Apache-2.0 attribution in `sidecars/studio/THIRD_PARTY_NOTICES.md`; hardened `WSIcons` with symbol allowlisting, bounded sizes, safe class tokens, and preview-content isolation, plus `test-icons.mjs` (7 tests) and expanded preference/tree regression tests.
+
 ## [v1.6.1](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.1) (2026-12-07)
 
 - **Sticky horizontal scrollbar for long Markdown code blocks (Issue #7)**:

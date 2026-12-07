@@ -277,7 +277,11 @@ export function registerAllStaticAssets(app, ResponseClass, studioDir) {
   }
 
   // 2. Public frontend assets (registered as exact GET routes)
-  const requiredPublic = ['shared.js', 'icons.js', 'styles.css', 'app.js', 'trajectory-view.js'];
+  const requiredPublic = [
+    'shared.js', 'icons.js', 'icons-material-data.js', 'icons-material-actions.js',
+    'icons-material-files.js', 'icons-classic-files.js', 'icons.css',
+    'styles.css', 'app.js', 'trajectory-view.js',
+  ];
   for (const rel of requiredPublic) {
     const p = join(publicDir, rel);
     if (!isExistingFile(p)) missing.push(p);

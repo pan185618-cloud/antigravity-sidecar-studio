@@ -85,7 +85,7 @@
     closeBtn.type = 'button';
     closeBtn.className = 'ws-icon-btn ws-btn-sm';
     closeBtn.setAttribute('aria-label', t('shortcuts.close'));
-    closeBtn.textContent = '×';
+    closeBtn.innerHTML = icon('ui-close') || '&times;';
     closeBtn.addEventListener('click', () => closePalette());
     head.append(tabs, closeBtn);
 

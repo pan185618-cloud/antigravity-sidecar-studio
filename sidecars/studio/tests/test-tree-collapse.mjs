@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { runInContext } from 'node:vm';
 import { JSDOM } from 'jsdom';
 
@@ -9,6 +11,7 @@ const readPublic = (name) => readFileSync(new URL(name, publicDir), 'utf8');
 const appearanceKey = 'ws-studio-appearance';
 const root = { path: '/workspace', name: 'workspace' };
 const file = { path: '/workspace/notes.md', name: 'notes.md', category: 'code', mtimeMs: 1, version: '1', accessScope: 'workspace' };
+const folder = { path: '/workspace/cache', name: 'cache', isDir: true, ignored: true };
 
 async function withStudio({ width = 520, stored = {}, deepLink = false, media = 'modern' }, verify) {
   const dom = new JSDOM(readPublic('index.html'), {
@@ -47,6 +50,8 @@ async function withStudio({ width = 520, stored = {}, deepLink = false, media = 
     evaluate(headAppearance.textContent, 'head appearance script');
     assert.equal(document.documentElement.dataset.treeInitCollapsed,
       width < 520 || stored.treeCollapsed === true ? 'true' : undefined, 'head state before app.js');
+    assert.equal(document.documentElement.dataset.fileIconStyle,
+      stored.fileIconStyle === 'classic' ? 'classic' : 'material', 'head icon style before app.js');
 
     const workbench = get('workbenchPane');
     const collapsed = () => workbench.classList.contains('is-tree-collapsed');
@@ -64,7 +69,7 @@ async function withStudio({ width = 520, stored = {}, deepLink = false, media = 
       '/api/health': { vendorReady: false },
       '/api/update/status': { success: true, autoCheck: false },
       '/api/workspace/register': { roots: [root] },
-      '/api/workspace/tree': { items: [file] },
+      '/api/workspace/tree': { items: [file, folder] },
       '/api/doc/produced': { success: true, docs: [] },
       '/api/file/stat': { success: true, exists: true, ...file },
     };
@@ -75,6 +80,9 @@ async function withStudio({ width = 520, stored = {}, deepLink = false, media = 
         return reply({ success: true });
       }
       const path = url.split('?')[0];
+      if (path === '/api/workspace/tree' && new URL(url, window.location).searchParams.get('dir') === folder.path) {
+        return reply({ items: [] });
+      }
       if (!Object.hasOwn(responses, path)) unexpectedRequests.push(url);
       return reply(responses[path]);
     };
@@ -85,7 +93,15 @@ async function withStudio({ width = 520, stored = {}, deepLink = false, media = 
       createTrajectoryController: () => ({ setVisible() {}, destroy() {} }),
       renderTextOrImagePreview: async () => null,
     };
-    for (const name of ['i18n.js', 'shared.js', 'icons.js', 'compact-chrome.js', 'app.js']) evaluate(readPublic(name), name);
+    const iconScripts = Array.from(document.head.querySelectorAll('script[src^="/icons"]'),
+      (script) => script.getAttribute('src').slice(1));
+    for (const name of ['i18n.js', 'shared.js', ...iconScripts, 'compact-chrome.js']) {
+      evaluate(readPublic(name), name);
+    }
+    const iconBootstrap = Array.from(document.body.querySelectorAll('script:not([src])'))
+      .find((script) => script.textContent.includes('WSIcons?.hydrate'));
+    evaluate(iconBootstrap.textContent, 'icon bootstrap');
+    evaluate(readPublic('app.js'), 'app.js');
     assert.deepEqual(snapStates, [width < 520 || stored.treeCollapsed === true], 'boot snaps to the initial state');
     assert.equal(document.documentElement.dataset.treeInitCollapsed, undefined);
     await setImmediate();
@@ -109,8 +125,10 @@ async function withStudio({ width = 520, stored = {}, deepLink = false, media = 
         if (wasNarrow !== query.matches) for (const listener of mediaListeners) listener({ matches: query.matches });
       },
       changeFontSize: () => window.WSMdFontSize.set(16),
-      async hydrate(treeCollapsed) {
-        resolvePrefs(reply({ success: true, prefs: { treeCollapsed, motion: 'reduced' } }));
+      iconOption: (style) => document.querySelector(`[data-appearance-file-icon-style="${style}"]`),
+      fileIconStyle: () => window.WSIcons.getFileIconStyle(),
+      async hydrate(treeCollapsed, prefs = {}) {
+        resolvePrefs(reply({ success: true, prefs: { treeCollapsed, motion: 'reduced', ...prefs } }));
         await setImmediate();
       },
       pagehide: () => window.dispatchEvent(new window.Event('pagehide')),
@@ -122,6 +140,39 @@ async function withStudio({ width = 520, stored = {}, deepLink = false, media = 
 }
 
 export async function testTreeCollapse() {
+  await withStudio({ stored: { fileIconStyle: 'classic' } }, async (app) => {
+    assert.equal(app.fileIconStyle(), 'classic');
+    assert.equal(app.iconOption('classic').getAttribute('aria-pressed'), 'true');
+    const treeIcon = app.get('treeContainer').querySelector('svg[data-ws-file-icon]');
+    assert.ok(treeIcon.classList.contains('ws-ios-squircle'));
+    const tree = app.get('treeContainer');
+    const folderRow = () => tree.querySelector('[data-path="/workspace/cache"]');
+    assert.equal(tree.querySelector('[data-path="/workspace/notes.md"] .ws-tree-arrow').children.length, 0);
+    assert.equal(folderRow().querySelector('.ws-tree-arrow use').getAttribute('href'), '#wsi-ui-chevron-right');
+    assert.equal(folderRow().classList.contains('is-expanded'), false);
+    app.iconOption('material').click();
+    assert.equal(app.fileIconStyle(), 'material');
+    assert.equal(app.iconOption('material').getAttribute('aria-pressed'), 'true');
+    assert.equal(app.iconOption('classic').getAttribute('aria-pressed'), 'false');
+    assert.ok(treeIcon.classList.contains('ws-material-file-icon'));
+    folderRow().click();
+    await setImmediate();
+    assert.equal(folderRow().classList.contains('is-expanded'), true);
+    assert.equal(folderRow().querySelector('.ws-tree-icon use').getAttribute('href'), '#wsi-dir-open');
+    await app.hydrate(false, { fileIconStyle: 'classic' });
+    assert.equal(app.stored().fileIconStyle, 'material', 'in-flight preference load preserves the selection');
+    assert.deepEqual(app.posts, [{ fileIconStyle: 'material' }]);
+  });
+
+  await withStudio({ stored: { fileIconStyle: 'unsupported' } }, async (app) => {
+    assert.equal(app.fileIconStyle(), 'material');
+    await app.hydrate(false, { fileIconStyle: 'classic' });
+    assert.equal(app.fileIconStyle(), 'classic');
+    assert.equal(app.stored().fileIconStyle, 'classic');
+    assert.equal(app.iconOption('classic').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(app.posts, []);
+  });
+
   await withStudio({ stored: { treeCollapsed: 'true' } }, async (app) => {
     app.assertTree(false);
     await app.hydrate(true);
@@ -143,7 +194,7 @@ export async function testTreeCollapse() {
     app.assertTree(false);
     await app.hydrate(true);
     app.assertTree(false);
-    app.get('treeContainer').querySelector('.ws-tree-row').click();
+    app.get('treeContainer').querySelector('[data-path="/workspace/notes.md"]').click();
     await setImmediate();
     app.assertTree(true);
     app.toggle();
@@ -202,4 +253,12 @@ export async function testTreeCollapse() {
     assert.deepEqual(app.snapStates, [true], 'a narrow toggle also protects against later wide hydration');
     assert.deepEqual(app.posts, []);
   });
+}
+
+const isMain =
+  process.argv[1] && resolve(process.argv[1]).toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
+
+if (isMain) {
+  await testTreeCollapse();
+  console.log('[test-tree-collapse] ALL PASSED');
 }

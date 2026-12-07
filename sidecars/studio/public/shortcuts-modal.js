@@ -42,7 +42,7 @@
     closeBtn.type = 'button';
     closeBtn.className = 'ws-icon-btn ws-btn-sm';
     closeBtn.setAttribute('aria-label', t('shortcuts.close'));
-    closeBtn.textContent = '×';
+    closeBtn.innerHTML = global.WSIcons?.render('ui-close', { size: 14 }) || '&times;';
     closeBtn.addEventListener('click', close);
     header.append(title, closeBtn);
 
@@ -184,6 +184,12 @@
       ['alabaster', 'appearance.alabaster', { skin: 'prism', prismVariant: 'warm-alabaster' }],
     ]) {
       cmds.push({ id: `cmd-skin-${id}`, label: `${t('appearance.skin', null, 'Theme')}: ${t(key, null, id)}`, hint: '', icon: 'ui-appearance', run: () => b.setAppearance?.(patch) });
+    }
+    for (const [fileIconStyle, key] of [['material', 'appearance.fileIconsMaterial'], ['classic', 'appearance.fileIconsClassic']]) {
+      cmds.push({
+        id: `cmd-file-icons-${fileIconStyle}`, label: t(key), hint: '', icon: 'ui-appearance',
+        run: () => b.setAppearance?.({ fileIconStyle }),
+      });
     }
     if (st.activeFile && global.WSDiffReview) {
       cmds.unshift({ id: 'cmd-diff', label: t('diff.title'), hint: '', icon: 'ui-diff', run: () => global.WSDiffReview.open?.() });

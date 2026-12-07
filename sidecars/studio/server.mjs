@@ -148,7 +148,7 @@ function readRawSlice(filePath, maxBytes) {
   }
 }
 
-async function loadSdk() {
+export async function loadSdk() {
   try {
     return await import('sidecar_sdk');
   } catch (err) {

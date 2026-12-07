@@ -12,6 +12,7 @@ export const DEFAULT_UI_PREFS = Object.freeze({
   chromeCollapsed: false,
   treeCollapsed: false,
   mdFontSize: 14,
+  fileIconStyle: 'material',
   externalPreview: 'auto',
 });
 export const VALID_UI_SKINS = new Set(['default', 'prism']);
@@ -23,6 +24,7 @@ export const VALID_PRISM_VARIANTS = new Set([
   'warm-alabaster',
 ]);
 export const VALID_UI_MOTIONS = new Set(['full', 'reduced']);
+export const VALID_FILE_ICON_STYLES = new Set(['material', 'classic']);
 export const VALID_EXTERNAL_PREVIEWS = new Set(['auto', 'confirm']);
 
 const validators = {
@@ -32,6 +34,7 @@ const validators = {
   chromeCollapsed: value => typeof value === 'boolean',
   treeCollapsed: value => typeof value === 'boolean',
   mdFontSize: value => Number.isInteger(value) && value >= 12 && value <= 24,
+  fileIconStyle: value => VALID_FILE_ICON_STYLES.has(value),
   externalPreview: value => VALID_EXTERNAL_PREVIEWS.has(value),
 };
 export const ALLOWED_UI_PREF_KEYS = new Set(Object.keys(validators));

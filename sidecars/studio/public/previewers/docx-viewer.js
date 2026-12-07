@@ -13,6 +13,10 @@
 
   const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   const XML_NS = 'http://www.w3.org/XML/1998/namespace';
+  const DOC_PARA_SEL = 'article > p, article > table > tr > td > p, article > table > tbody > tr > td > p';
+  const READER_SEL = 'p,h1,h2,h3,h4,h5,h6,li';
+  const normTxt = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+  const cmpTxt = (s) => normTxt(s).replace(/\s+/g, '').toLowerCase();
 
   function hasDescendantLocal(node, namesSet) {
     if (!node) return false;
@@ -165,68 +169,42 @@
     };
   }
 
-  function updateSingleWordRunInPlace(xmlDoc, rNode, newText) {
-    if (!xmlDoc || !rNode) return;
-    const toRemove = [];
-    for (const rc of rNode.children) {
-      if (rc.localName !== 'rPr') {
-        toRemove.push(rc);
-      }
-    }
-    for (const n of toRemove) rNode.removeChild(n);
-
+  function appendRunLines(xmlDoc, rEl, newText) {
     const lines = String(newText ?? '').split('\n');
     for (let i = 0; i < lines.length; i++) {
-      if (i > 0) {
-        rNode.appendChild(xmlDoc.createElementNS(WORD_NS, 'w:br'));
-      }
+      if (i > 0) rEl.appendChild(xmlDoc.createElementNS(WORD_NS, 'w:br'));
       const tEl = xmlDoc.createElementNS(WORD_NS, 'w:t');
       tEl.setAttributeNS(XML_NS, 'xml:space', 'preserve');
       tEl.textContent = lines[i];
-      rNode.appendChild(tEl);
+      rEl.appendChild(tEl);
     }
+  }
+
+  function updateSingleWordRunInPlace(xmlDoc, rNode, newText) {
+    if (!xmlDoc || !rNode) return;
+    for (const rc of Array.from(rNode.children)) if (rc.localName !== 'rPr') rNode.removeChild(rc);
+    appendRunLines(xmlDoc, rNode, newText);
   }
 
   function updateWordParagraphNode(xmlDoc, wpNode, newText) {
     if (!xmlDoc || !wpNode) return;
-    let templateRPr = null;
-    for (const child of wpNode.children) {
-      if (child.localName === 'r') {
-        for (const rc of child.children) {
-          if (rc.localName === 'rPr') {
-            templateRPr = rc.cloneNode(true);
-            break;
-          }
-        }
-        if (templateRPr) break;
+    const findRPr = (parentName) => {
+      for (const c of wpNode.children) {
+        if (c.localName !== parentName) continue;
+        for (const sub of c.children) if (sub.localName === 'rPr') return sub.cloneNode(true);
+        if (parentName === 'pPr') break;
       }
-    }
-    if (!templateRPr) {
-      for (const child of wpNode.children) {
-        if (child.localName === 'pPr') {
-          for (const pc of child.children) {
-            if (pc.localName === 'rPr') {
-              templateRPr = pc.cloneNode(true);
-              break;
-            }
-          }
-          break;
-        }
-      }
-    }
-
+      return null;
+    };
+    const templateRPr = findRPr('r') || findRPr('pPr');
+    const objSet = new Set(['drawing', 'pict', 'object']);
     const toRemove = [];
     for (const child of wpNode.children) {
       const ln = child.localName;
-      if (ln === 'r') {
-        if (!hasDescendantLocal(child, new Set(['drawing', 'pict', 'object']))) {
-          toRemove.push(child);
-        }
-      } else if (ln === 'hyperlink' || ln === 'smartTag' || ln === 'ins') {
+      if ((ln === 'r' && !hasDescendantLocal(child, objSet)) || ln === 'hyperlink' || ln === 'smartTag' || ln === 'ins') {
         toRemove.push(child);
       }
     }
-    // Find earliest non-removed sibling after first removed node so insertion stays at original run slot
     let refNode = null;
     if (toRemove.length > 0) {
       let cur = toRemove[0].nextSibling;
@@ -235,23 +213,11 @@
     }
     for (const n of toRemove) wpNode.removeChild(n);
 
-    const lines = String(newText ?? '').split('\n');
     const rEl = xmlDoc.createElementNS(WORD_NS, 'w:r');
     if (templateRPr) rEl.appendChild(templateRPr);
-    for (let i = 0; i < lines.length; i++) {
-      if (i > 0) {
-        rEl.appendChild(xmlDoc.createElementNS(WORD_NS, 'w:br'));
-      }
-      const tEl = xmlDoc.createElementNS(WORD_NS, 'w:t');
-      tEl.setAttributeNS(XML_NS, 'xml:space', 'preserve');
-      tEl.textContent = lines[i];
-      rEl.appendChild(tEl);
-    }
-    if (refNode && refNode.parentNode === wpNode) {
-      wpNode.insertBefore(rEl, refNode);
-    } else {
-      wpNode.appendChild(rEl);
-    }
+    appendRunLines(xmlDoc, rEl, newText);
+    if (refNode && refNode.parentNode === wpNode) wpNode.insertBefore(rEl, refNode);
+    else wpNode.appendChild(rEl);
   }
 
   async function renderDocxPreview(ctx) {
@@ -288,6 +254,7 @@
     let resizeObserver = null;
     let resizeRafId = 0;
     let lastObservedWidth = 0;
+    let consumedInitScroll = false;
 
     let docxZip = null;
     let docxXmlDoc = null;
@@ -444,22 +411,24 @@
 
     function bindInPlaceEditing(zoomBox) {
       if (!editMode || !docxXmlDoc || !xmlParagraphs.length) return;
-      const domParagraphs = Array.from(
-        zoomBox.querySelectorAll('article > p, article > table > tr > td > p, article > table > tbody > tr > td > p')
-      );
+      const domParagraphs = Array.from(zoomBox.querySelectorAll(DOC_PARA_SEL));
       if (domParagraphs.length !== xmlParagraphs.length) {
         showToast?.(t('docx.readOnlyLayout'), 2800);
         return;
       }
 
-      const markDirtyAndSave = () => {
-        dirty = true;
-        editSeq += 1;
-        updateEditUi();
-        scheduleAutoSave();
-      };
-
-      const bindCtrlS = (el) => {
+      const wireEdit = (el, titleKey, onEdit) => {
+        el.contentEditable = 'true';
+        el.spellcheck = false;
+        el.classList.add('ws-docx-editable');
+        el.title = t(titleKey);
+        el.addEventListener('input', () => {
+          onEdit(readEditableDomText(el));
+          dirty = true;
+          editSeq += 1;
+          updateEditUi();
+          scheduleAutoSave();
+        });
         el.addEventListener('keydown', (e) => {
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
             e.preventDefault();
@@ -475,229 +444,197 @@
         if (!info.editable) return;
 
         if (!info.mixedOrWrapped && !info.hasRangeMarkers) {
-          domP.contentEditable = 'true';
-          domP.spellcheck = false;
-          domP.classList.add('ws-docx-editable');
-          domP.title = t('docx.editParagraph');
-          domP.addEventListener('input', () => {
-            const newText = readEditableDomText(domP);
-            updateWordParagraphNode(docxXmlDoc, wpNode, newText);
-            markDirtyAndSave();
-          });
-          bindCtrlS(domP);
+          wireEdit(domP, 'docx.editParagraph', (txt) => updateWordParagraphNode(docxXmlDoc, wpNode, txt));
           return;
         }
-
         if (info.hasRangeMarkers && info.runs.length === 1 && !info.hasNonTextRun) {
-          domP.contentEditable = 'true';
-          domP.spellcheck = false;
-          domP.classList.add('ws-docx-editable');
-          domP.title = t('docx.editBookmark');
-          domP.addEventListener('input', () => {
-            const newText = readEditableDomText(domP);
-            updateSingleWordRunInPlace(docxXmlDoc, info.runs[0].rNode, newText);
-            markDirtyAndSave();
-          });
-          bindCtrlS(domP);
+          wireEdit(domP, 'docx.editBookmark', (txt) => updateSingleWordRunInPlace(docxXmlDoc, info.runs[0].rNode, txt));
           return;
         }
-
         if (info.hasNonTextRun || info.runs.length === 0) return;
 
-        // Bind mixed-style runs, bookmarked runs, or hyperlink runs 1-to-1 to their exact <w:t> nodes
         const domSpans = [];
         for (const ch of domP.children) {
-          if (ch.tagName === 'SPAN') {
-            domSpans.push(ch);
-          } else if (ch.tagName === 'A') {
-            for (const ac of ch.children) {
-              if (ac.tagName === 'SPAN') domSpans.push(ac);
-            }
-          }
+          if (ch.tagName === 'SPAN') domSpans.push(ch);
+          else if (ch.tagName === 'A') for (const ac of ch.children) if (ac.tagName === 'SPAN') domSpans.push(ac);
         }
-        if (domSpans.length !== info.runs.length) return;
-        for (let i = 0; i < domSpans.length; i++) {
-          if (domSpans[i].textContent !== info.runs[i].text) return;
-        }
+        if (domSpans.length !== info.runs.length || domSpans.some((s, i) => s.textContent !== info.runs[i].text)) return;
 
-        for (let i = 0; i < domSpans.length; i++) {
-          const spanEl = domSpans[i];
+        domSpans.forEach((spanEl, i) => {
           const runMeta = info.runs[i];
-          spanEl.contentEditable = 'true';
-          spanEl.spellcheck = false;
-          spanEl.classList.add('ws-docx-editable');
-          spanEl.title = t('docx.editRun');
-          spanEl.addEventListener('input', () => {
-            const newText = readEditableDomText(spanEl);
-            if (newText.includes('\n')) {
-              updateSingleWordRunInPlace(docxXmlDoc, runMeta.rNode, newText);
-            } else {
+          wireEdit(spanEl, 'docx.editRun', (txt) => {
+            if (txt.includes('\n')) updateSingleWordRunInPlace(docxXmlDoc, runMeta.rNode, txt);
+            else {
               runMeta.wtNode.setAttributeNS(XML_NS, 'xml:space', 'preserve');
-              runMeta.wtNode.textContent = newText;
+              runMeta.wtNode.textContent = txt;
             }
-            markDirtyAndSave();
           });
-          bindCtrlS(spanEl);
-        }
+        });
       });
     }
 
     function buildToolbar() {
       toolbarEl.classList.remove('is-hidden');
       toolbarEl.innerHTML = '';
-
+      const mkBtn = (label, cls, onClick, { html = false, title = '' } = {}) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        if (cls) b.className = cls;
+        if (html) b.innerHTML = label;
+        else b.textContent = label;
+        if (title) b.title = title;
+        b.addEventListener('click', onClick);
+        return b;
+      };
+      const runModeSwitch = () => renderCurrentMode().catch((err) => { if (!destroyed && !ctx.isStale?.()) onRenderError?.(err); });
       const seg = document.createElement('div');
       seg.className = 'ws-seg';
-
-      const btnNative = document.createElement('button');
-      btnNative.type = 'button';
-      btnNative.textContent = t('docx.layout');
-      btnNative.className = viewMode === 'native' ? 'is-active' : '';
-      const runModeSwitch = () => {
-        renderCurrentMode().catch((err) => {
-          if (!destroyed && !ctx.isStale?.()) onRenderError?.(err);
-        });
-      };
-
-      btnNative.addEventListener('click', () => {
-        if (viewMode === 'native') return;
-        viewMode = 'native';
-        runModeSwitch();
-      });
-
-      const btnReader = document.createElement('button');
-      btnReader.type = 'button';
-      btnReader.textContent = t('docx.reader');
-      btnReader.className = viewMode === 'reader' ? 'is-active' : '';
-      btnReader.addEventListener('click', async () => {
-        if (viewMode === 'reader') return;
-        if (dirty) await buildModifiedDocxUint8();
-        viewMode = 'reader';
-        runModeSwitch();
-      });
-
-      seg.append(btnNative, btnReader);
-
+      seg.append(
+        mkBtn(t('docx.layout'), viewMode === 'native' ? 'is-active' : '', () => { if (viewMode !== 'native') { viewMode = 'native'; runModeSwitch(); } }),
+        mkBtn(t('docx.reader'), viewMode === 'reader' ? 'is-active' : '', async () => { if (viewMode !== 'reader') { if (dirty) await buildModifiedDocxUint8(); viewMode = 'reader'; runModeSwitch(); } })
+      );
       if (hasPdfEngine) {
-        const btnPdf = document.createElement('button');
-        btnPdf.type = 'button';
-        btnPdf.textContent = t('viewer.highFidelityPdf');
-        btnPdf.className = viewMode === 'pdf' ? 'is-active' : '';
-        btnPdf.addEventListener('click', async () => {
-          if (viewMode === 'pdf') return;
-          if (dirty) await saveDocxChanges({ silent: true });
-          viewMode = 'pdf';
-          runModeSwitch();
-        });
-        seg.appendChild(btnPdf);
+        seg.appendChild(mkBtn(t('viewer.highFidelityPdf'), viewMode === 'pdf' ? 'is-active' : '', async () => { if (viewMode !== 'pdf') { if (dirty) await saveDocxChanges({ silent: true }); viewMode = 'pdf'; runModeSwitch(); } }));
       }
-
       const left = document.createElement('div');
       left.className = 'ws-toolbar-group';
       left.appendChild(seg);
 
-      editBtn = null;
-      autoSaveBtn = null;
-      saveBtn = null;
+      editBtn = autoSaveBtn = saveBtn = null;
       if (canEdit) {
-        editBtn = document.createElement('button');
-        editBtn.type = 'button';
-        editBtn.className = `ws-chip-btn ${editMode && viewMode === 'native' ? 'is-active' : ''}`;
         const editIcon = global.WSIcons?.render ? global.WSIcons.render('ui-edit', { size: 12 }) : '';
-        editBtn.innerHTML = `${editIcon}<span>${escapeHtml(t('viewer.edit'))}</span>`;
-        editBtn.title = t('docx.editTitle');
-        editBtn.addEventListener('click', async () => {
-          if (viewMode !== 'native') {
-            viewMode = 'native';
-            editMode = true;
-          } else {
-            if (editMode && dirty) {
-              await saveDocxChanges({ silent: true });
-            }
-            editMode = !editMode;
-          }
+        editBtn = mkBtn(`${editIcon}<span>${escapeHtml(t('viewer.edit'))}</span>`, `ws-chip-btn ${editMode && viewMode === 'native' ? 'is-active' : ''}`, async () => {
+          if (viewMode !== 'native') { viewMode = 'native'; editMode = true; }
+          else { if (editMode && dirty) await saveDocxChanges({ silent: true }); editMode = !editMode; }
           runModeSwitch();
-        });
-
-        autoSaveBtn = document.createElement('button');
-        autoSaveBtn.type = 'button';
-        autoSaveBtn.className = `ws-chip-btn ${autoSave ? 'is-active' : ''}`;
-        autoSaveBtn.textContent = t('viewer.autoSave');
-        autoSaveBtn.addEventListener('click', () => {
+        }, { html: true, title: t('docx.editTitle') });
+        autoSaveBtn = mkBtn(t('viewer.autoSave'), `ws-chip-btn ${autoSave ? 'is-active' : ''}`, () => {
           autoSave = !autoSave;
           updateEditUi();
           if (autoSave && dirty) scheduleAutoSave();
         });
-
-        saveBtn = document.createElement('button');
-        saveBtn.type = 'button';
-        saveBtn.className = 'ws-chip-btn';
-        saveBtn.title = t('docx.saveTitle');
-        saveBtn.addEventListener('click', () => saveDocxChanges({ silent: false }));
-
+        saveBtn = mkBtn('', 'ws-chip-btn', () => saveDocxChanges({ silent: false }), { title: t('docx.saveTitle') });
         left.append(editBtn, autoSaveBtn, saveBtn);
       }
-
       toolbarEl.appendChild(left);
 
       if (viewMode === 'native') {
         const right = document.createElement('div');
         right.className = 'ws-toolbar-group';
-
-        const outBtn = document.createElement('button');
-        outBtn.type = 'button';
-        outBtn.className = 'ws-btn-ghost';
-        outBtn.textContent = '−';
-
-        const fitBtn = document.createElement('button');
-        fitBtn.type = 'button';
-        fitBtn.className = 'ws-btn-ghost';
-        fitBtn.textContent = zoomMode === 'fit' ? t('viewer.fitWidth') : `${Math.round(customZoom * 100)}%`;
-
-        const inBtn = document.createElement('button');
-        inBtn.type = 'button';
-        inBtn.className = 'ws-btn-ghost';
-        inBtn.textContent = '+';
-
-        outBtn.addEventListener('click', () => {
-          zoomMode = 'custom';
-          customZoom = Math.max(0.35, Number((customZoom - 0.1).toFixed(2)));
-          applyNativeZoom(fitBtn);
-        });
-        inBtn.addEventListener('click', () => {
-          zoomMode = 'custom';
-          customZoom = Math.min(1.8, Number((customZoom + 0.1).toFixed(2)));
-          applyNativeZoom(fitBtn);
-        });
-        fitBtn.addEventListener('click', () => {
+        const fitBtn = mkBtn(zoomMode === 'fit' ? t('viewer.fitWidth') : `${Math.round(customZoom * 100)}%`, 'ws-btn-ghost', () => {
           zoomMode = zoomMode === 'fit' ? 'custom' : 'fit';
           if (zoomMode === 'custom') customZoom = 1.0;
           applyNativeZoom(fitBtn);
         });
-
-        right.append(outBtn, fitBtn, inBtn);
+        right.append(
+          mkBtn('−', 'ws-btn-ghost', () => { zoomMode = 'custom'; customZoom = Math.max(0.35, Number((customZoom - 0.1).toFixed(2))); applyNativeZoom(fitBtn); }),
+          fitBtn,
+          mkBtn('+', 'ws-btn-ghost', () => { zoomMode = 'custom'; customZoom = Math.min(1.8, Number((customZoom + 0.1).toFixed(2))); applyNativeZoom(fitBtn); })
+        );
         toolbarEl.appendChild(right);
         stageEl._fitBtn = fitBtn;
       } else if (viewMode === 'reader') {
         const right = document.createElement('div');
         right.className = 'ws-toolbar-group';
-        const tocBtn = document.createElement('button');
-        tocBtn.type = 'button';
-        tocBtn.className = `ws-chip-btn ${showToc ? 'is-active' : ''}`;
         const tocIcon = global.WSIcons?.render ? global.WSIcons.render('ui-list', { size: 12 }) : '';
-        tocBtn.innerHTML = `${tocIcon}<span>${escapeHtml(t('docx.outline'))}</span>`;
-        tocBtn.addEventListener('click', () => {
-          showToc = !showToc;
-          renderCurrentMode().catch((err) => {
-            if (!destroyed && !ctx.isStale?.()) onRenderError?.(err);
-          });
-        });
-        right.appendChild(tocBtn);
+        right.appendChild(mkBtn(`${tocIcon}<span>${escapeHtml(t('docx.outline'))}</span>`, `ws-chip-btn ${showToc ? 'is-active' : ''}`, () => { showToc = !showToc; runModeSwitch(); }, { html: true }));
         toolbarEl.appendChild(right);
       }
     }
 
     let nativeZoomBox = null;
+    const getEls = (m = viewMode) => Array.from((m === 'native' ? nativeZoomBox?.querySelectorAll(DOC_PARA_SEL) : stageEl.querySelector('.ws-reader-paper')?.querySelectorAll(READER_SEL)) || []);
+    const getRatio = () => { const m = stageEl.scrollHeight - stageEl.clientHeight; return m > 0 ? Math.min(1, Math.max(0, stageEl.scrollTop / m)) : 0; };
+    const setRatio = (r, el = stageEl) => { if (el && r > 0) el.scrollTop = Math.round(Math.min(1, r) * Math.max(0, el.scrollHeight - el.clientHeight)); };
+    const scrollToEl = (el, off = 24) => {
+      const sr = stageEl.getBoundingClientRect(), er = el.getBoundingClientRect();
+      if (er.height > 0 || sr.height > 0) stageEl.scrollTop = Math.max(0, stageEl.scrollTop + er.top - sr.top - off);
+      else el.scrollIntoView?.({ block: 'start' });
+    };
+    const flashEl = (el) => {
+      if (!el) return;
+      el.classList.remove('is-v2-flash');
+      void el.offsetWidth;
+      el.classList.add('is-v2-flash');
+      setTimeout(() => el.classList.remove('is-v2-flash'), 1400);
+    };
+    const attachFigs = (containerEl, isDead) => {
+      clearFigQuotes();
+      figQuoteCleanup = global.WSDocFigureQuote?.attachDocxFigureQuotes({
+        containerEl, mountEl: stageEl, file, conversationId, getConversationId: ctx.getConversationId,
+        getWorkspaceGen: ctx.getWorkspaceGen, onQuoteRequest: ctx.onQuoteRequest, onOpenCropInCanvas: ctx.onOpenCropInCanvas, showToast, isDead,
+      }) || null;
+    };
+    const emitRendered = () => stageEl.dispatchEvent(new CustomEvent('ws-doc-rendered', { bubbles: true, detail: { category: 'docx', mode: viewMode, editMode } }));
+
+    function findBest(els, snips, ratio = 0) {
+      const cs = (snips || []).map(cmpTxt).filter((c) => c.length >= 4);
+      if (!els.length || !cs.length) return null;
+      const texts = els.map((e) => cmpTxt(e.textContent)), denom = Math.max(1, els.length - 1);
+      for (const pr of [...cs.map((c) => c.slice(0, 48)), ...cs.filter((c) => c.length >= 18).map((c) => c.slice(0, 24))]) {
+        let best = null, bd = 9;
+        for (let i = 0; i < texts.length; i++) {
+          const t0 = texts[i];
+          if (t0 && (t0.includes(pr) || (t0.length >= 8 && pr.includes(t0)))) {
+            const d = Math.abs(i / denom - (ratio || 0));
+            if (d < bd) { bd = d; best = els[i]; }
+          }
+        }
+        if (best) return best;
+      }
+      return null;
+    }
+
+    function capturePosition(targetEl = null) {
+      if (pdfCtrl) {
+        const st = pdfCtrl.getState?.() || {}, snippets = pdfCtrl.getVisibleTextSnippets?.() || [];
+        return { from: 'pdf', page: st.page || 1, numPages: st.numPages || 0, scrollRatio: +st.scrollRatio || 0, snippets, snippet: snippets[0] || '' };
+      }
+      const sr = stageEl.getBoundingClientRect(), scrollRatio = getRatio(), from = nativeZoomBox ? 'native' : 'reader', els = getEls(from);
+      if (from === 'native' && targetEl) {
+        const p = els.includes(targetEl) ? targetEl : targetEl.closest?.('p'), idx = p ? els.indexOf(p) : -1;
+        if (idx >= 0) {
+          const sn = normTxt(p.textContent).slice(0, 60);
+          return { from, paraIndex: idx, totalParas: els.length, snippet: sn, snippets: sn ? [sn] : [], offsetTop: p.getBoundingClientRect().top - sr.top, scrollRatio, focusTarget: true };
+        }
+      }
+      let idx = -1, offsetTop = 0, snippet = '';
+      const snippets = [];
+      for (let i = 0; i < els.length; i++) {
+        const r = els[i].getBoundingClientRect();
+        if (sr.height > 0 && r.bottom <= sr.top + 4) continue;
+        const sn = normTxt(els[i].textContent).slice(0, 60);
+        if (idx < 0) { idx = i; offsetTop = r.top - sr.top; snippet = sn; }
+        if (sn.length >= 6 && !snippets.includes(sn)) snippets.push(sn);
+        if (snippets.length >= 3) break;
+      }
+      if (!snippets.length && snippet) snippets.push(snippet);
+      return { from, paraIndex: from === 'native' ? idx : -1, totalParas: els.length, snippet: snippet || snippets[0] || '', snippets, offsetTop, scrollRatio };
+    }
+
+    function restorePosition(pos, isDead) {
+      const apply = () => {
+        const els = getEls(), snips = pos?.snippets?.length ? pos.snippets : pos?.snippet ? [pos.snippet] : null;
+        let target = null, off = 24;
+        if (viewMode === 'native' && pos?.paraIndex >= 0 && els[pos.paraIndex]) {
+          const p = els[pos.paraIndex], sc = cmpTxt(pos.snippet).slice(0, 20);
+          if (pos.totalParas == null || pos.totalParas === els.length || !sc || cmpTxt(p.textContent).includes(sc)) {
+            target = p;
+            if (Number.isFinite(pos.offsetTop)) off = pos.offsetTop;
+          }
+        }
+        if (!target && snips) target = findBest(els, snips, pos.scrollRatio);
+        if (target) { scrollToEl(target, off); return target; }
+        if (pos?.scrollRatio > 0) setRatio(pos.scrollRatio);
+        else if (!consumedInitScroll && prevState?.scrollTop) stageEl.scrollTop = prevState.scrollTop;
+        return null;
+      };
+      const el = apply();
+      consumedInitScroll = true;
+      if (pos?.focusTarget && editMode && el) (el.isContentEditable ? el : el.querySelector('[contenteditable="true"]'))?.focus?.({ preventScroll: true });
+      if (pos?.flash && el) flashEl(el);
+      if (viewMode === 'native' && pos) global.requestAnimationFrame?.(() => { if (!isDead()) apply(); });
+    }
 
     function applyNativeZoom(fitBtn = stageEl._fitBtn) {
       if (!nativeZoomBox) return;
@@ -715,7 +652,7 @@
       nativeZoomBox.style.zoom = String(z);
     }
 
-    async function renderNativeDocx(myModeSeq = modeSeq) {
+    async function renderNativeDocx(myModeSeq = modeSeq, pendingPos = null) {
       const isModeStale = () => destroyed || Boolean(ctx.isStale?.()) || myModeSeq !== modeSeq;
       updateEditUi();
       stageEl.innerHTML = '';
@@ -757,37 +694,22 @@
       if (editMode && canEdit) {
         bindInPlaceEditing(zoomBox);
       } else if (canEdit) {
-        zoomBox.addEventListener('dblclick', () => {
+        zoomBox.addEventListener('dblclick', (e) => {
+          const pos = capturePosition(e.target?.closest?.('p') || null);
           editMode = true;
-          renderCurrentMode().catch((err) => {
+          renderCurrentMode(pos).catch((err) => {
             if (!destroyed && !ctx.isStale?.()) onRenderError?.(err);
           });
           showToast?.(t('docx.editEnabled'), 1800);
         });
       }
-      if (!editMode) {
-        clearFigQuotes();
-        figQuoteCleanup =
-          global.WSDocFigureQuote?.attachDocxFigureQuotes({
-            containerEl: zoomBox,
-            mountEl: stageEl,
-            file,
-            conversationId,
-            getConversationId: ctx.getConversationId,
-            getWorkspaceGen: ctx.getWorkspaceGen,
-            onQuoteRequest: ctx.onQuoteRequest,
-            onOpenCropInCanvas: ctx.onOpenCropInCanvas,
-            showToast,
-            isDead: isModeStale,
-          }) || null;
-      }
+      attachFigs(zoomBox, isModeStale);
       applyNativeZoom();
-      if (prevState?.scrollTop) {
-        stageEl.scrollTop = prevState.scrollTop;
-      }
+      restorePosition(pendingPos, isModeStale);
+      emitRendered();
     }
 
-    async function renderReaderDocx(myModeSeq = modeSeq) {
+    async function renderReaderDocx(myModeSeq = modeSeq, pendingPos = null) {
       const isModeStale = () => destroyed || Boolean(ctx.isStale?.()) || myModeSeq !== modeSeq;
       onStatusBadge?.(t('docx.readerBadge'));
       stageEl.innerHTML = '';
@@ -797,21 +719,7 @@
       const res = await global.mammoth.convertToHtml({ arrayBuffer: currentBuffer.slice(0) });
       if (isModeStale()) return;
       const safeHtml = global.DOMPurify.sanitize(res.value || `<p>${escapeHtml(t('docx.empty'))}</p>`, {
-        FORBID_TAGS: [
-          'script',
-          'iframe',
-          'object',
-          'embed',
-          'style',
-          'link',
-          'base',
-          'meta',
-          'form',
-          'video',
-          'audio',
-          'source',
-          'picture',
-        ],
+        FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'style', 'link', 'base', 'meta', 'form', 'video', 'audio', 'source', 'picture'],
         FORBID_ATTR: ['onerror', 'onload', 'onclick', 'srcset', 'ping', 'poster', 'background'],
       });
 
@@ -852,26 +760,12 @@
 
       wrap.appendChild(paper);
       stageEl.appendChild(wrap);
-      clearFigQuotes();
-      figQuoteCleanup =
-        global.WSDocFigureQuote?.attachDocxFigureQuotes({
-          containerEl: paper,
-          mountEl: stageEl,
-          file,
-          conversationId,
-          getConversationId: ctx.getConversationId,
-          getWorkspaceGen: ctx.getWorkspaceGen,
-          onQuoteRequest: ctx.onQuoteRequest,
-          onOpenCropInCanvas: ctx.onOpenCropInCanvas,
-          showToast,
-          isDead: isModeStale,
-        }) || null;
-      if (prevState?.scrollTop) {
-        stageEl.scrollTop = prevState.scrollTop;
-      }
+      attachFigs(paper, isModeStale);
+      restorePosition(pendingPos, isModeStale);
+      emitRendered();
     }
 
-    async function renderPdfMode(myModeSeq = modeSeq) {
+    async function renderPdfMode(myModeSeq = modeSeq, pendingPos = null) {
       const isPdfStale = () => destroyed || Boolean(ctx.isStale?.()) || myModeSeq !== modeSeq;
       onStatusBadge?.(t('docx.converting'));
       stageEl.innerHTML =
@@ -897,12 +791,20 @@
         extraRight.append(...Array.from(toolbarEl.childNodes));
         toolbarEl.innerHTML = '';
 
+        const pdfPrev = pendingPos
+          ? pendingPos.from === 'pdf'
+            ? { page: pendingPos.page, scrollRatio: pendingPos.scrollRatio }
+            : { scrollRatio: pendingPos.scrollRatio }
+          : !consumedInitScroll
+            ? prevState?.pdfState
+            : null;
+        consumedInitScroll = true;
         const nextCtrl = await mountPdfUrl({
           url: data.pdfUrl,
           stageEl,
           toolbarEl,
           mode: 'document',
-          prevState: prevState?.pdfState,
+          prevState: pdfPrev,
           extraToolbarRight: extraRight,
           registerCleanup,
           isStale: isPdfStale,
@@ -922,12 +824,13 @@
       } else {
         onStatusBadge?.(t('docx.pdfFallback'));
         viewMode = 'native';
-        await renderCurrentMode();
+        await renderCurrentMode(pendingPos);
       }
     }
 
-    async function renderCurrentMode() {
+    async function renderCurrentMode(explicitPos = null) {
       if (destroyed || ctx.isStale?.()) return;
+      const pos = explicitPos || (modeSeq > 0 ? capturePosition() : null);
       const myModeSeq = ++modeSeq;
       clearFigQuotes();
       if (pdfCtrl) {
@@ -938,11 +841,11 @@
       buildToolbar();
       updateEditUi();
       if (viewMode === 'native') {
-        await renderNativeDocx(myModeSeq);
+        await renderNativeDocx(myModeSeq, pos);
       } else if (viewMode === 'reader') {
-        await renderReaderDocx(myModeSeq);
+        await renderReaderDocx(myModeSeq, pos);
       } else {
-        await renderPdfMode(myModeSeq);
+        await renderPdfMode(myModeSeq, pos);
       }
     }
 
@@ -979,6 +882,26 @@
       isDirty: () => dirty,
       isAutoSave: () => autoSave,
       flushSave: (opts) => saveDocxChanges(opts),
+      selectionAnchor(range) {
+        const n = range?.startContainer, el = n?.nodeType === 1 ? n : n?.parentElement;
+        const paras = getEls('native'), p = el?.closest?.('p'), idx = p ? paras.indexOf(p) : -1;
+        return { kind: 'docx', paraIndex: idx, snippet: normTxt(((idx >= 0 ? p : el?.closest?.(READER_SEL)) || el)?.textContent || range?.toString?.() || '').slice(0, 60), scrollRatio: getRatio() };
+      },
+      getAnchorInfo() {
+        const p = capturePosition();
+        return { kind: 'docx', paraIndex: p.paraIndex ?? -1, snippet: p.snippet || '', scrollRatio: p.scrollRatio || 0, ...(p.page ? { page: p.page } : {}) };
+      },
+      jumpToAnchor(a = {}) {
+        if (viewMode === 'pdf' && pdfCtrl) {
+          if (Number.isInteger(a.page) && a.page >= 1) return pdfCtrl.goToPage(a.page), true;
+          if (a.paraIndex >= 0 || a.snippet) { viewMode = 'native'; renderCurrentMode({ paraIndex: a.paraIndex, snippet: a.snippet, scrollRatio: a.scrollRatio, flash: true }); return true; }
+          const sc = stageEl.querySelector('.ws-pdf-scroll');
+          return !!(sc && a.scrollRatio > 0 && (setRatio(a.scrollRatio, sc), true));
+        }
+        const els = getEls(), hit = (viewMode === 'native' && a.paraIndex >= 0 ? els[a.paraIndex] : null) || (a.snippet ? findBest(els, [a.snippet], a.scrollRatio) : null);
+        if (hit) return scrollToEl(hit, 48), flashEl(hit), true;
+        return !!(a.scrollRatio > 0 && (setRatio(a.scrollRatio), true));
+      },
       getState: () => ({
         viewMode,
         zoomMode,

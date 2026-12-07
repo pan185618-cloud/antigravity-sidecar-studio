@@ -1771,6 +1771,7 @@
       }
       state.activeController = ctrl;
       global.WSDiffReview?.sync?.();
+      ann()?.onFileOpened?.(file);
     } catch (err) {
       runCleanups();
       if (openSeq !== state.previewOpenSeq) return;
@@ -2057,49 +2058,49 @@
   }
 
   // ---------- Quote Selection & Composer ----------
-  const quoteFab = $('quoteFab');
-  let selectedQuoteText = '';
-  let selectedAnchor;
+  const quoteFab = $('quoteFab'), ann = () => global.WSAnnotationsPanel;
+  let selectedQuoteText = '', selectedPrefix = '', selectedSuffix = '', selectedAnchor, lastPointerPos = null;
 
   function hideQuoteFab() {
     if (isMotionOverlayOpen(quoteFab)) motionClose(quoteFab);
   }
 
   function checkPreviewSelection() {
-    const ae = document.activeElement;
-    const editor = ae?.matches('.ws-text-editor') && $('previewStage').contains(ae) && ae.selectionEnd > ae.selectionStart;
-    if (!editor && ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.isContentEditable)) {
-      hideQuoteFab();
-      return;
-    }
-    const stage = $('previewStage');
-    const sel = global.getSelection();
-    if ((!editor && (!sel || sel.isCollapsed)) || !state.activeFile) {
-      hideQuoteFab();
-      return;
-    }
-    const text = editor ? ae.value.slice(ae.selectionStart, ae.selectionEnd) : global.WSMarkdownMath?.extractSelectionText
-      ? global.WSMarkdownMath.extractSelectionText(sel, stage)
-      : sel.toString().trim();
-    if (!text || (!editor && !stage.contains(sel.anchorNode))) {
-      hideQuoteFab();
-      return;
+    const stage = $('previewStage'), ae = document.activeElement;
+    const isField = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT');
+    if (((isField || ae?.isContentEditable) && !stage.contains(ae)) || !state.activeFile) return hideQuoteFab();
+    let text = '', rect = null;
+    if (isField) {
+      const s = ae.selectionStart, e = ae.selectionEnd;
+      text = e > s ? ae.value.slice(s, e).trim() : '';
+      if (!text) return hideQuoteFab();
+      selectedPrefix = ae.value.slice(Math.max(0, s - 60), s);
+      selectedSuffix = ae.value.slice(e, e + 60);
+      selectedAnchor = state.activeController?.selectionAnchor?.(ae) || state.activeController?.getAnchorInfo?.() || null;
+      rect = lastPointerPos ? { left: lastPointerPos.x, width: 0, top: lastPointerPos.y - 6 } : ae.getBoundingClientRect();
+    } else {
+      const sel = global.getSelection();
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !stage.contains(sel.anchorNode)) return hideQuoteFab();
+      const range = sel.getRangeAt(0);
+      text = global.WSMarkdownMath?.extractSelectionText ? global.WSMarkdownMath.extractSelectionText(sel, stage) : sel.toString().trim();
+      if (!text) return hideQuoteFab();
+      ({ prefix: selectedPrefix, suffix: selectedSuffix } = global.WSInlineHighlights?.extractRangeContext?.(range, stage) || { prefix: '', suffix: '' });
+      let anc = state.activeController?.selectionAnchor?.(range) || state.activeController?.getAnchorInfo?.() || null;
+      const sc = range.startContainer, pg = (sc.nodeType === 1 ? sc : sc.parentElement)?.closest?.('.page[data-page-number]');
+      if (pg?.dataset?.pageNumber) anc = { ...(anc || { kind: 'pdf' }), page: Number(pg.dataset.pageNumber) };
+      selectedAnchor = anc;
+      rect = range.getBoundingClientRect();
+      if (!rect.width && !rect.height) rect = range.getClientRects()[0] || rect;
     }
     selectedQuoteText = text.slice(0, 3000);
-    selectedAnchor = state.activeController?.selectionAnchor?.(editor ? ae : sel.getRangeAt(0));
     try {
-      const rect = (editor ? ae : sel.getRangeAt(0)).getBoundingClientRect();
-      const x = Math.min(Math.max(rect.left + rect.width / 2 - 55, 10), global.innerWidth - 130);
-      const y = Math.max(rect.top - 36, 46);
-      quoteFab.style.left = `${x}px`;
-      quoteFab.style.top = `${y}px`;
+      quoteFab.style.left = `${Math.min(Math.max(rect.left + rect.width / 2 - 55, 10), global.innerWidth - 130)}px`;
+      quoteFab.style.top = `${Math.min(Math.max(rect.top - 36, 46), global.innerHeight - 44)}px`;
       if (!isMotionOverlayOpen(quoteFab)) motionOpen(quoteFab);
-    } catch {
-      hideQuoteFab();
-    }
+    } catch { hideQuoteFab(); }
   }
 
-  document.addEventListener('mouseup', () => setTimeout(checkPreviewSelection, 10));
+  document.addEventListener('mouseup', (e) => { lastPointerPos = { x: e.clientX, y: e.clientY }; setTimeout(checkPreviewSelection, 10); });
   document.addEventListener('keyup', () => setTimeout(checkPreviewSelection, 10));
 
   function clearQuoteModalPreview() {
@@ -2124,6 +2125,8 @@
 
   function openQuoteModal({
     text,
+    prefix = '',
+    suffix = '',
     anchor,
     locationLabel = anchor?.startLine ? `L${anchor.startLine}–${anchor.endLine}` : '',
     previewDataUrl = '',
@@ -2137,7 +2140,7 @@
     }
     closeStagedPopover();
     motionClose(quoteFab);
-    state.pendingQuote = { file: state.activeFile, text, locationLabel, anchor, cropFile: cropFile || null };
+    state.pendingQuote = { file: state.activeFile, text, prefix, suffix, locationLabel, anchor, cropFile: cropFile || null };
     const loc = locationLabel ? ` (${locationLabel})` : '';
     $('quoteSourceMeta').textContent = t('quote.source', { file: state.activeFile.relPath || state.activeFile.name, location: loc });
     const imgWrap = $('quoteImagePreviewWrap');
@@ -2161,8 +2164,11 @@
     $('quoteCommentInput').focus();
   }
 
+  $('quoteFabBtn').addEventListener('mousedown', (e) => e.preventDefault());
   $('quoteFabBtn').addEventListener('click', () => {
-    if (selectedQuoteText) openQuoteModal({ text: selectedQuoteText, anchor: selectedAnchor });
+    if (selectedQuoteText) {
+      openQuoteModal({ text: selectedQuoteText, prefix: selectedPrefix, suffix: selectedSuffix, anchor: selectedAnchor });
+    }
   });
 
   $('quoteModalClose').addEventListener('click', () => closeQuoteModal());
@@ -2178,21 +2184,23 @@
     }
   });
 
+  async function sendQuoteMessage(q) {
+    if (!q?.text) return false;
+    const f = q.file || state.activeFile || {};
+    const loc = q.locationLabel ? ` [${q.locationLabel}]` : '';
+    const file = f.relPath || f.path || f.name || t('quote.unknownDocument');
+    const excerpt = q.text.split(/\r?\n/).map((l) => `> ${l}`).join('\n');
+    const c = String(q.comment || '').trim();
+    const instructions = c ? t('quote.promptComment', { comment: c }) : t('quote.promptDefault');
+    return sendToAgent(t('quote.excerptPrompt', { file, location: loc, excerpt, instructions }));
+  }
+
   $('quoteSendBtn').addEventListener('click', async () => {
     const q = state.pendingQuote;
     if (!q) return;
     const comment = $('quoteCommentInput').value.trim();
-    const loc = q.locationLabel ? ` [${q.locationLabel}]` : '';
-    const pathLabel = q.file.relPath || q.file.path;
-    const quotedBlock = q.text
-      .split('\n')
-      .map((l) => `> ${l}`)
-      .join('\n');
-    const instructions = comment ? t('quote.promptComment', { comment }) : t('quote.promptDefault');
-    const message = t('quote.excerptPrompt', { file: pathLabel, location: loc, excerpt: quotedBlock, instructions });
-
     closeQuoteModal();
-    await sendToAgent(message);
+    if (await sendQuoteMessage({ ...q, comment })) ann()?.recordSentQuote?.({ ...q, comment });
   });
 
   // ---------- Staged Document Comments ----------
@@ -2223,6 +2231,8 @@
       locationLabel: asString(raw.locationLabel),
       anchor: raw.anchor,
       text: raw.text,
+      prefix: asString(raw.prefix),
+      suffix: asString(raw.suffix),
       comment: asString(raw.comment),
     };
   }
@@ -2300,12 +2310,12 @@
 
   function renderStagedCommentsUi() {
     syncChromeCollapseUi();
-    const n = state.stagedComments.length;
+    const n = state.stagedComments.length, fileN = ann()?.getFileCount?.() || 0;
     if (n <= 1) resetStagedClearConfirm();
     const btn = $('stagedCommentsBtn');
-    btn.classList.toggle('is-hidden', n === 0);
-    btn.setAttribute('aria-label', t('staged.count', { count: n }));
-    $('stagedCommentsCount').textContent = String(n);
+    btn.classList.toggle('is-hidden', !n && !fileN);
+    btn.setAttribute('aria-label', t('staged.count', { count: n || fileN }));
+    $('stagedCommentsCount').textContent = String(n || fileN);
     $('stagedCommentsTitleCount').textContent = String(n);
     if (lastRenderedStagedCount !== null && n !== lastRenderedStagedCount && n > 0) {
       global.WSPrismMotion?.popBadge?.($('stagedCommentsCount'));
@@ -2324,6 +2334,7 @@
       empty.className = 'ws-staged-empty';
       empty.textContent = t('staged.empty');
       list.appendChild(empty);
+      ann()?.onStagedUiRendered?.(0);
       return;
     }
 
@@ -2358,7 +2369,8 @@
         state.stagedComments = state.stagedComments.filter((entry) => entry.id !== item.id);
         saveStagedComments();
         renderStagedCommentsUi();
-        if (!state.stagedComments.length) closeStagedPopover();
+        ann()?.removeStagedById?.(item.id);
+        if (!state.stagedComments.length && !ann()?.getFileCount?.()) closeStagedPopover();
       });
       head.append(number, source, remove);
 
@@ -2374,14 +2386,16 @@
       input.addEventListener('input', () => {
         item.comment = input.value;
         saveStagedComments();
+        ann()?.syncStagedComment?.(item.id, item.comment);
       });
       card.append(head, excerpt, input);
       list.appendChild(card);
     });
+    ann()?.onStagedUiRendered?.(n);
   }
 
   function openStagedPopover() {
-    if (!state.stagedComments.length) return;
+    if (!state.stagedComments.length && !ann()?.getFileCount?.()) return;
     closeOpenTabsPopover();
     closeAppearancePopover();
     motionClose($('treeContextMenu'));
@@ -2392,6 +2406,7 @@
     const btn = $('stagedCommentsBtn');
     btn.setAttribute('aria-expanded', 'true');
     btn.classList.add('is-active');
+    ann()?.onPopoverOpened?.();
     $('stagedCommentsCloseBtn').focus();
   }
 
@@ -2423,6 +2438,7 @@
     }
     state.stagedComments.push(item);
     saveStagedComments();
+    ann()?.recordStagedQuote?.(item);
     state.pendingQuote = null;
     closeQuoteModal();
     renderStagedCommentsUi();
@@ -2454,10 +2470,12 @@
       return;
     }
     resetStagedClearConfirm();
+    const removedIds = state.stagedComments.map((x) => x.id);
     state.stagedComments = [];
     saveStagedComments();
     renderStagedCommentsUi();
-    closeStagedPopover();
+    removedIds.forEach((id) => ann()?.removeStagedById?.(id));
+    if (!ann()?.getFileCount?.()) closeStagedPopover();
     showToast(t('staged.cleared'));
   });
 
@@ -2484,10 +2502,15 @@
     }
 
     // Preserve comments added or edited while the send was in flight.
-    state.stagedComments = state.stagedComments.filter((item) => sentComments.get(item.id) !== item.comment);
+    const sentIds = [];
+    state.stagedComments = state.stagedComments.filter((item) => {
+      if (sentComments.get(item.id) === item.comment) { sentIds.push(item.id); return false; }
+      return true;
+    });
     if (noteInput.value === note) noteInput.value = '';
     saveStagedComments();
     renderStagedCommentsUi();
+    ann()?.markSentByIds?.(sentIds);
     closeStagedPopover();
   });
 
@@ -2548,6 +2571,7 @@
     syncChromeCollapseUi();
     setFileBase();
     global.WSDiffReview?.reset?.();
+    ann()?.onFileOpened?.(null);
     state.hasUserClosedAll = true;
 
     $('previewHeader').classList.add('is-hidden');
@@ -4000,6 +4024,9 @@
     getActiveController: () => state.activeController, getWorkspaceGen: () => state.workspaceGen,
     getConversationId: () => state.conversationId, getActiveRoot: () => state.activeRoot,
     getOpenTabs: () => [...state.openTabs], getProducedDocs: () => [...state.producedDocs], confirmAction: confirmPreviewAction,
+    sendQuoteMessage, openStagedPopover, closeStagedPopover, syncStagedUi: renderStagedCommentsUi,
+    updateStagedCommentById(id, c) { const h = state.stagedComments.find((x) => x.id === id); if (h) { h.comment = String(c || ''); saveStagedComments(); renderStagedCommentsUi(); } },
+    removeStagedCommentById(id) { const next = state.stagedComments.filter((x) => x.id !== id); if (next.length !== state.stagedComments.length) { state.stagedComments = next; saveStagedComments(); renderStagedCommentsUi(); } },
   };
   (async function bootstrap() {
     syncRevealUiLabels();

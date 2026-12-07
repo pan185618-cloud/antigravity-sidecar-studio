@@ -367,21 +367,7 @@
         : token && marked.parser ? marked.parser([token], renderer ? { ...marked.defaults, renderer } : undefined)
         : marked.parse(sourceText.replace(/^\uFEFF/, ''));
       const html = global.DOMPurify.sanitize(rawHtml, {
-        FORBID_TAGS: [
-          'script',
-          'iframe',
-          'object',
-          'embed',
-          'style',
-          'link',
-          'base',
-          'meta',
-          'form',
-          'video',
-          'audio',
-          'source',
-          'picture',
-        ],
+        FORBID_TAGS: ['script', 'iframe', 'object', 'embed', 'style', 'link', 'base', 'meta', 'form', 'video', 'audio', 'source', 'picture'],
         FORBID_ATTR: ['onerror', 'onload', 'onclick', 'srcset', 'ping', 'poster', 'background'],
       });
 
@@ -396,14 +382,9 @@
       }
 
       for (const el of frag.querySelectorAll('*')) {
-        if (el.hasAttribute('srcset')) el.removeAttribute('srcset');
-        if (el.hasAttribute('ping')) el.removeAttribute('ping');
-        if (el.hasAttribute('poster')) el.removeAttribute('poster');
-        if (el.hasAttribute('background')) el.removeAttribute('background');
+        for (const a of ['srcset', 'ping', 'poster', 'background']) el.removeAttribute(a);
         const stVal = el.getAttribute('style');
-        if (stVal && /url\s*\(/i.test(stVal)) {
-          el.removeAttribute('style');
-        }
+        if (stVal && /url\s*\(/i.test(stVal)) el.removeAttribute('style');
       }
 
       for (const img of frag.querySelectorAll('img')) {
@@ -440,6 +421,15 @@
       article.innerHTML = '';
       article.appendChild(frag);
     }
+
+    let pendingRatio = 0;
+    const getRatio = () => { const e = stageEl.querySelector('.ws-text-editor') || stageEl, m = e.scrollHeight - e.clientHeight; return m > 0 ? Math.min(1, Math.max(0, e.scrollTop / m)) : 0; };
+    const applyRatio = (el, r = pendingRatio) => {
+      if (!el || !(r > 0)) return;
+      const f = () => { el.scrollTop = Math.round(Math.min(1, r) * Math.max(0, el.scrollHeight - el.clientHeight)); };
+      f(); global.requestAnimationFrame?.(f);
+    };
+    const emitDoc = (mode) => stageEl.dispatchEvent(new CustomEvent('ws-doc-rendered', { bubbles: true, detail: { category: isMarkdown ? 'markdown' : 'text', mode } }));
 
     const renderCodeView = () => {
       stageEl.innerHTML = '';
@@ -507,6 +497,8 @@
         });
       }
       stageEl.appendChild(tbl);
+      applyRatio(stageEl); pendingRatio = 0;
+      emitDoc(isMarkdown ? 'source' : 'view');
     };
 
     function renderMarkdownView() {
@@ -553,8 +545,10 @@
       }
       stageEl.replaceChildren(article);
       mountCodeScrollbars(article);
-      stageEl.scrollTop = scrollTop;
+      if (scrollTop > 0) stageEl.scrollTop = scrollTop; else applyRatio(stageEl);
+      pendingRatio = 0;
       disposeOutline = global.WSMdOutline?.mount(toolbarEl, article);
+      emitDoc('rendered');
     }
 
     function renderLiveMarkdownView({ focusBlockIndex = -1, focusOffset = -1, insertAtOffset = -1, caretPos = 'end' } = {}) {
@@ -870,11 +864,14 @@
       };
       stageEl.replaceChildren(article);
       mountCodeScrollbars(article);
-      stageEl.scrollTop = scrollTop;
+      if (scrollTop > 0) stageEl.scrollTop = scrollTop; else applyRatio(stageEl);
+      pendingRatio = 0;
       if (doc.blocks[focusBlockIndex]) activateBlockEdit(focusBlockIndex, caretPos);
+      emitDoc('live');
     }
 
     const renderEditorView = ({ splitMarkdown = false, autoFocus = false } = {}) => {
+      const r = pendingRatio || getRatio(); pendingRatio = 0;
       stageEl.innerHTML = '';
       const shell = document.createElement('div');
       shell.className = splitMarkdown ? 'ws-editor-split' : 'ws-editor-shell';
@@ -937,8 +934,9 @@
       });
 
       stageEl.appendChild(shell);
-      if (previewArticle) mountCodeScrollbars(previewArticle);
-      if (autoFocus) ta.focus();
+      if (previewArticle) { mountCodeScrollbars(previewArticle); applyRatio(previewArticle.parentElement, r); }
+      applyRatio(ta, r);
+      if (autoFocus) ta.focus({ preventScroll: true });
     };
 
     toolbarEl.classList.remove('is-hidden');
@@ -962,6 +960,7 @@
     }
 
     function renderActiveView(autoFocus = false) {
+      pendingRatio = stageEl.childElementCount ? getRatio() : 0;
       disposeOutline?.();
       disposeOutline = null;
       disposeLiveView?.();
@@ -971,22 +970,13 @@
         splitPreviewTimer = null;
       }
       if (isMarkdown) {
-        if (mdMode === 'live' && canEdit) {
-          renderLiveMarkdownView();
-        } else if (mdMode === 'edit' && canEdit) {
-          renderEditorView({ splitMarkdown: false, autoFocus });
-        } else if (mdMode === 'split' && canEdit) {
-          renderEditorView({ splitMarkdown: true, autoFocus });
-        } else if (mdMode === 'source') {
-          renderCodeView();
-        } else {
-          renderMarkdownView();
-        }
-      } else if (codeMode === 'edit' && canEdit) {
-        renderEditorView({ splitMarkdown: false, autoFocus });
-      } else {
-        renderCodeView();
-      }
+        if (mdMode === 'live' && canEdit) renderLiveMarkdownView();
+        else if (mdMode === 'edit' && canEdit) renderEditorView({ splitMarkdown: false, autoFocus });
+        else if (mdMode === 'split' && canEdit) renderEditorView({ splitMarkdown: true, autoFocus });
+        else if (mdMode === 'source') renderCodeView();
+        else renderMarkdownView();
+      } else if (codeMode === 'edit' && canEdit) renderEditorView({ splitMarkdown: false, autoFocus });
+      else renderCodeView();
     }
 
     const editIcon = global.WSIcons?.render ? global.WSIcons.render('ui-edit', { size: 12 }) : '';

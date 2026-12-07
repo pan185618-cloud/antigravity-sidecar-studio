@@ -33,6 +33,7 @@ import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
+import { AnnotationsStore, normalizeFileKey } from './lib/annotations-store.mjs';
 import { readFileTranscriptHistory } from './lib/artifact-history.mjs';
 import { searchWorkspaceContent } from './lib/content-search.mjs';
 import {
@@ -255,6 +256,7 @@ export function createStudioServer({
     ...(updaterOptions || {}),
   });
   const uiPrefs = new UiPrefsStore({ dataDir: resolvedDataDir });
+  const annotationsStore = new AnnotationsStore({ dataDir: resolvedDataDir });
 
   const staticInfo = registerAllStaticAssets(app, ResponseClass, studioDir);
   const dynamicVendorDirHandler =
@@ -1371,6 +1373,34 @@ export function createStudioServer({
     'POST'
   );
 
+  const runAnn = (fn) => {
+    try { return jsonResponse(ResponseClass, fn()); } catch (err) { return handleApiError(ResponseClass, err); }
+  };
+  const checkAnnBody = (d) => {
+    if (!d || typeof d !== 'object' || Object.getPrototypeOf(d) !== Object.prototype) {
+      throw makeHttpError(400, 'Invalid JSON object payload');
+    }
+  };
+  app.api('/api/annotations', (d) => runAnn(() => {
+    const filePath = normalizeFileKey(d?.path);
+    return { success: true, filePath, items: annotationsStore.listByFile(filePath) };
+  }), 'GET');
+  app.api('/api/annotations', (d) => runAnn(() => ({ success: true, item: annotationsStore.create(d) })), 'POST');
+  app.api('/api/annotations/update', (d) => runAnn(() => {
+    checkAnnBody(d);
+    return { success: true, item: annotationsStore.update(d.id, d.patch) };
+  }), 'POST');
+  app.api('/api/annotations/mark-sent', (d) => runAnn(() => {
+    checkAnnBody(d);
+    return { success: true, items: annotationsStore.markSent(d.ids) };
+  }), 'POST');
+  app.api('/api/annotations/delete', (d) => runAnn(() => {
+    checkAnnBody(d);
+    if (Object.hasOwn(d, 'id')) { annotationsStore.remove(d.id); return { success: true }; }
+    if (Object.hasOwn(d, 'filePath')) return { success: true, ...annotationsStore.clearFile(d.filePath, { status: d.status }) };
+    throw makeHttpError(400, 'Missing id or filePath');
+  }), 'POST');
+
   return {
     app,
     security,
@@ -1378,6 +1408,7 @@ export function createStudioServer({
     converter,
     updater,
     uiPrefs,
+    annotationsStore,
     staticInfo,
     close: async () => {
       watcher.closeAll();

@@ -91,6 +91,7 @@
   <link rel="stylesheet" href="/compact-chrome.css">
   <link rel="stylesheet" href="/v2-review.css">
   <link rel="stylesheet" href="/v2-palette.css">
+  <link rel="stylesheet" href="/annotations.css">
   <script src="/icons-material-data.js"></script>
   <script src="/icons-material-actions.js"></script>
   <script src="/icons-material-files.js"></script>
@@ -371,7 +372,12 @@
           <button id="stagedCommentsCloseBtn" class="ws-icon-btn ws-btn-sm" type="button" aria-label="关闭" data-i18n-aria-label="common.close" data-ws-icon="ui-close" data-size="14"></button>
         </div>
       </div>
+      <div class="ws-ann-tabs" role="tablist">
+        <button id="stagedTabPendingBtn" class="ws-ann-tab is-active" type="button" role="tab" aria-selected="true" data-ann-tab="pending"><span data-i18n="ann.tabPending">待发送</span><span id="stagedTabPendingCount" class="ws-badge">0</span></button>
+        <button id="stagedTabFileBtn" class="ws-ann-tab" type="button" role="tab" aria-selected="false" data-ann-tab="file"><span data-i18n="ann.tabFile">本文件批注</span><span id="stagedTabFileCount" class="ws-badge">0</span></button>
+      </div>
       <div id="stagedCommentsList" class="ws-staged-list"></div>
+      <div id="fileAnnotationsPane" class="ws-ann-pane is-hidden" role="tabpanel"></div>
       <div class="ws-staged-footer">
         <input id="stagedCommentsNote" class="ws-staged-note-input" type="text" aria-label="补充整体要求（可选）" data-i18n-aria-label="staged.noteLabel" placeholder="补充整体要求（可选），如：请按以上批注逐条修改..." data-i18n-placeholder="staged.notePlaceholder" autocomplete="off">
         <div class="ws-staged-footer-actions">
@@ -380,6 +386,7 @@
         </div>
       </div>
     </div>
+    <div id="wsAnnotationCard" class="ws-ann-card is-hidden" role="dialog" aria-hidden="true"></div>
 
     <div id="appearancePopover" class="ws-appearance-popover is-hidden" role="dialog" aria-labelledby="appearancePopoverTitle" aria-modal="false">
       <div class="ws-appearance-header">
@@ -668,6 +675,8 @@
   <script src="/diff-review.js"></script>
   <script src="/provenance-panel.js"></script>
   <script src="/anchored-notes.js"></script>
+  <script src="/inline-highlights.js"></script>
+  <script src="/annotations-panel.js"></script>
   <script src="/md-outline.js"></script>
   <script src="/shortcuts-modal.js"></script>
   <script src="/command-palette.js"></script>

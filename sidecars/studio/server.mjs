@@ -66,6 +66,7 @@ import {
   registerAllStaticAssets,
   STATIC_MIME_TYPES,
 } from './lib/static-registry.mjs';
+import { registerWorkspaceTabsRoutes, TabSessionStore } from './lib/tab-sessions.mjs';
 import {
   extractProducedDocs,
   readFullTranscriptStep,
@@ -257,6 +258,7 @@ export function createStudioServer({
   });
   const uiPrefs = new UiPrefsStore({ dataDir: resolvedDataDir });
   const annotationsStore = new AnnotationsStore({ dataDir: resolvedDataDir });
+  const tabSessions = new TabSessionStore({ dataDir: resolvedDataDir });
 
   const staticInfo = registerAllStaticAssets(app, ResponseClass, studioDir);
   const dynamicVendorDirHandler =
@@ -601,6 +603,17 @@ export function createStudioServer({
     },
     'GET'
   );
+
+  registerWorkspaceTabsRoutes({
+    app,
+    ResponseClass,
+    security,
+    tabSessions,
+    appDataDir,
+    assertWorkspaceGen,
+    jsonResponse,
+    handleApiError,
+  });
 
   // GET /api/file/stat?path=...
   app.api(
@@ -1409,6 +1422,7 @@ export function createStudioServer({
     updater,
     uiPrefs,
     annotationsStore,
+    tabSessions,
     staticInfo,
     close: async () => {
       watcher.closeAll();
@@ -1457,12 +1471,15 @@ async function runSelfTests() {
   const sampleDoc = join(wsDir, 'report.docx');
   const sampleVideo = join(wsDir, 'demo.mp4');
   const replyVideo = join(wsDir, 'reply.mp4');
+  const htmlFixtures = ['page.html', 'reply.htm'];
+  const htmlText = '<!DOCTYPE html><script>document.title = "HTML";</script><p>你好</p>';
   const videoBytes = Buffer.from(Array.from({ length: 64 }, (_, i) => i));
   const ignoredFile = join(ignoredDir, 'secret.js');
   writeFileSync(sampleMd, '# Hello Sidecar Studio\n', 'utf8');
   writeFileSync(sampleDoc, Buffer.from('PK\x03\x04dummy-docx'));
   writeFileSync(sampleVideo, videoBytes);
   writeFileSync(replyVideo, videoBytes);
+  for (const name of htmlFixtures) writeFileSync(join(wsDir, name), htmlText, 'utf8');
   writeFileSync(ignoredFile, 'console.log(1);', 'utf8');
 
   const compactSteps = [
@@ -1481,7 +1498,7 @@ async function runSelfTests() {
       status: 'DONE',
       created_at: '2026-11-19T10:00:05Z',
       thinking: '**Drafting report**\nShort thinking preview...',
-      content: 'Created `report.docx` and `reply.mp4`...',
+      content: 'Created `report.docx`, `reply.mp4`, `page.html`, and `reply.htm`...',
       truncated_fields: ['content', 'thinking'],
       tool_calls: [
         {
@@ -2055,6 +2072,13 @@ async function runSelfTests() {
     const treeJson = await rTree.json();
     assert.ok(treeJson.items.some((i) => i.name === 'README.md'));
     assert.ok(treeJson.items.some((i) => i.name === 'demo.mp4' && i.category === 'video'));
+    for (const name of htmlFixtures) assert.ok(treeJson.items.some(item => item.name === name && item.category === 'html'));
+    const htmlSearch = await fetch(`${base}/api/workspace/grep?root=${encodeURIComponent(wsDir)}&q=${encodeURIComponent('你好')}`);
+    assert.equal(htmlSearch.status, 200);
+    const { matches: htmlMatches } = await htmlSearch.json();
+    for (const name of htmlFixtures) {
+      assert.ok(htmlMatches.some(item => item.name === name && item.category === 'html'));
+    }
     assert.ok(!treeJson.items.some((i) => i.name === 'node_modules'));
 
     const rSearch = await fetch(
@@ -2205,6 +2229,9 @@ async function runSelfTests() {
     for (const name of ['demo.mp4', 'reply.mp4']) {
       assert.ok(trJson.steps[1].files.some((file) => file.name === name && file.category === 'video' && file.isDoc));
     }
+    for (const name of htmlFixtures) {
+      assert.ok(trJson.steps[1].files.some(file => file.name === name && file.category === 'html' && file.isDoc));
+    }
 
     const rFull = await fetch(
       `${base}/api/transcript/full?conversationId=${encodeURIComponent(convId)}&stepIndex=1`
@@ -2222,6 +2249,9 @@ async function runSelfTests() {
     assert.ok(prodJson.docs.some((d) => d.name === 'report.docx'));
     for (const name of ['demo.mp4', 'reply.mp4', 'clip.mp4']) {
       assert.ok(prodJson.docs.some((file) => file.name === name && file.category === 'video' && file.isDoc));
+    }
+    for (const name of htmlFixtures) {
+      assert.ok(prodJson.docs.some(file => file.name === name && file.category === 'html' && file.isDoc));
     }
 
     // 8. POST /api/file/save (auth, traversal, optimistic conflict, UTF-8 & Base64 atomic save)
@@ -2285,16 +2315,19 @@ async function runSelfTests() {
 
     // 9. Codex Security & Data-Integrity Regression Tests
     // 9a. Raw HTML serves as text/plain + nosniff + attachment + sandbox CSP; maxBytes truncates
-    const sampleHtml = join(wsDir, 'evil.html');
     const bigTxt = join(wsDir, 'big.txt');
-    writeFileSync(sampleHtml, '<script>alert(1)</script>', 'utf8');
     writeFileSync(bigTxt, 'A'.repeat(4096), 'utf8');
-    const rRawHtml = await fetch(`${base}/api/file/raw?path=${encodeURIComponent(sampleHtml)}`);
-    assert.equal(rRawHtml.status, 200);
-    assert.equal(rRawHtml.headers.get('content-type'), 'text/plain; charset=utf-8');
-    assert.equal(rRawHtml.headers.get('x-content-type-options'), 'nosniff');
-    assert.equal(rRawHtml.headers.get('content-disposition'), 'attachment');
-    assert.ok((rRawHtml.headers.get('content-security-policy') || '').includes('sandbox'));
+    async function assertRawHtml(response) {
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get('content-type'), 'text/plain; charset=utf-8');
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+      assert.equal(response.headers.get('content-disposition'), 'attachment');
+      assert.equal(response.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+      assert.equal(await response.text(), htmlText);
+    }
+    for (const name of htmlFixtures) {
+      await assertRawHtml(await fetch(`${base}/api/file/raw?path=${encodeURIComponent(join(wsDir, name))}`));
+    }
 
     const rRawTrunc = await fetch(
       `${base}/api/file/raw?path=${encodeURIComponent(bigTxt)}&maxBytes=1024`
@@ -3500,6 +3533,7 @@ async function runSelfTests() {
       mkdirSync(externalSystemGenerated, { recursive: true });
       writeFileSync(externalMarkdown, '# External preview\n', 'utf8');
       writeFileSync(externalVideo, videoBytes);
+      for (const name of htmlFixtures) writeFileSync(join(externalDir, name), htmlText, 'utf8');
       writeFileSync(unsupportedEnv, 'SECRET=1\n', 'utf8');
       writeFileSync(unsupportedExe, Buffer.from('MZ'));
       writeFileSync(join(sshDir, 'secret.md'), '# Sensitive\n', 'utf8');
@@ -3647,6 +3681,7 @@ async function runSelfTests() {
         assert.equal(unauthenticatedGrant.status, 401, 'external preview grants require the Sidecar token');
         const wrongMethodGrant = await fetch(`${globalBase}/api/file/allow-preview`);
         assert.equal(wrongMethodGrant.status, 405, 'external preview grants reject GET');
+        assert.equal((await globalPost('/api/file/grant-preview', { path: join(externalDir, htmlFixtures[0]) })).status, 404);
 
         const assertExternalExistenceHidden = async (conversationId) => {
           for (const pathname of ['/api/file/stat', '/api/file/raw']) {
@@ -3722,7 +3757,8 @@ async function runSelfTests() {
           assert.equal(response.status, 403, 'preview grant resolves symlinks before checking sensitive targets');
         }
 
-        for (const targetPath of [externalMarkdown, externalVideo]) {
+        const previewGrants = [externalMarkdown, externalVideo, ...htmlFixtures.map(name => join(externalDir, name))];
+        for (const targetPath of previewGrants) {
           const grant = await globalPost('/api/file/allow-preview', { path: targetPath });
           assert.equal(grant.status, 200, 'supported external files can receive an explicit read-only grant');
           const grantJson = await grant.json();
@@ -3731,6 +3767,11 @@ async function runSelfTests() {
           assert.equal(grantJson.canSave, false);
           assert.equal(grantJson.canSaveAs, false);
           assert.equal(grantJson.canOpenLocal, false);
+        }
+        for (const name of htmlFixtures) {
+          const raw = await fetch(globalPathUrl('/api/file/raw', join(externalDir, name)));
+          assert.equal(raw.headers.get('x-file-access-scope'), 'external-preview');
+          await assertRawHtml(raw);
         }
 
         const externalStat = await fetch(globalPathUrl('/api/file/stat', externalMarkdown));

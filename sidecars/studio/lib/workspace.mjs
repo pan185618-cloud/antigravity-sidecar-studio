@@ -27,7 +27,7 @@ const IMAGE_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.
 const VIDEO_EXTS = new Set(['.mp4']);
 const CODE_EXTS = new Set([
   '.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '.json', '.jsonl',
-  '.html', '.htm', '.css', '.scss', '.less', '.xml', '.yaml', '.yml',
+  '.css', '.scss', '.less', '.xml', '.yaml', '.yml',
   '.toml', '.ini', '.conf', '.sh', '.bash', '.ps1', '.bat', '.cmd',
   '.sql', '.java', '.go', '.rs', '.c', '.cpp', '.h', '.hpp', '.cs',
   '.rb', '.php', '.vue', '.svelte', '.tex', '.bib', '.txt', '.log', '.env',
@@ -40,6 +40,7 @@ export function classifyFile(filename) {
   if (ext === '.pptx') return 'pptx';
   if (ext === '.pdf') return 'pdf';
   if (ext === '.md' || ext === '.mdx' || ext === '.markdown') return 'markdown';
+  if (ext === '.html' || ext === '.htm') return 'html';
   if (IMAGE_EXTS.has(ext)) return 'image';
   if (VIDEO_EXTS.has(ext)) return 'video';
   if (CODE_EXTS.has(ext) || !ext) return 'code';
@@ -47,7 +48,7 @@ export function classifyFile(filename) {
 }
 
 export function isDocumentCategory(cat) {
-  return cat === 'docx' || cat === 'xlsx' || cat === 'pptx' || cat === 'pdf' || cat === 'markdown';
+  return cat === 'docx' || cat === 'xlsx' || cat === 'pptx' || cat === 'pdf' || cat === 'markdown' || cat === 'html';
 }
 
 export function isPreviewableCategory(cat) {

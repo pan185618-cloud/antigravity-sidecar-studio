@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 export const CONV_ID_RE = /^[0-9a-f-]{8,64}$/i;
 export const CACHE_KEY_RE = /^[a-f0-9]{16,64}$/i;
 export const ALLOWED_EXTERNAL_PREVIEW_EXTS = new Set([
-  '.md', '.markdown', '.txt',
+  '.md', '.markdown', '.txt', '.html', '.htm',
   '.docx', '.xlsx', '.xls', '.csv', '.pptx', '.pdf',
   '.png', '.jpg', '.jpeg', '.webp', '.svg', '.gif', '.bmp', '.ico',
   '.mp4',

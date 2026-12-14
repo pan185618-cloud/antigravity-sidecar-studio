@@ -4,7 +4,7 @@
   <p><strong>Bring a full offline document workbench into the Google Antigravity global sidebar</strong></p>
   <p>
     <a href="https://github.com/burnerous/antigravity-sidecar-studio/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v1.6.2-3b82f6?style=flat-square" alt="Release" />
+      <img src="https://img.shields.io/badge/Release-v1.6.4-3b82f6?style=flat-square" alt="Release" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" />
@@ -50,6 +50,7 @@ All core rendering and editing engines are bundled locally with zero external CD
 - **Excel / CSV (`.xlsx` / `.xls` / `.csv`)**: Powered by local SheetJS for parsing and editing, with multi-sheet support, merged-cell anchor protection, frozen headers and first column, live search and column filtering, automatic UTF-8 / GB18030 detection, and RFC 4180 CSV write-back (`.xls` defaults to read-only to prevent formula loss). Selected cell ranges can be quoted directly to AI as Markdown tables.
 - **PowerPoint (`.pptx`)**: Opens instantly via the built-in pure-JS OOXML renderer with in-place editing for text boxes, tables, and speaker notes. In the background, local PowerPoint COM / LibreOffice can generate a cached PDF and upgrade to a pixel-accurate slide view.
 - **PDF (`.pdf`)**: Powered by local `pdfjs-dist` (`isEvalSupported: false`, bundled `cmaps/` and `standard_fonts/`) with on-demand lazy rendering, off-screen canvas memory reclamation, page navigation, zoom, document outline, and text-layer selection.
+- **HTML (`.html`, `.htm`)** supports sandboxed single-file preview and source view. Writable files also support editing and live split preview.
 - **Markdown & Code**: Features Markdown **Live Edit** (click any rendered block to edit in place, toggle task-list checkboxes directly, double-click the rendered preview to enter editing, quick formatting bar, and cross-block keyboard navigation while keeping untouched blocks, tables, and code blocks byte-for-byte intact) and offline KaTeX LaTeX math rendering (`$...$`, `$$...$$`, `\(...\)`, `\[...\]`, with quote selection restoring raw LaTeX), alongside source editing, split preview, and word wrap.
 - **Image Annotation & Editing**: Independent 3-layer non-destructive canvas with a floating bottom toolbar supporting brush, rectangle, ellipse, arrow, inline text, mosaic blur, `#1`/`#2` numbered comment pins, dual-mode eraser (annotation vs. pixel), 8-handle crop/aspect-locked resize/90° rotate/flip, and undo/redo. Supports overwriting the original image, saving a copy, copying to clipboard, or saving an annotated copy alongside the original and sending `#N` coordinate notes to AI (works for both workspace files and active-conversation artifacts).
 - **MP4 Video Preview**: Streams local files via an HTTP Byte-Range endpoint (`/api/file/stream`, supporting `200`/`206`/`416` seeking and large-file streaming) into a native HTML5 `<video>` player with playback speed (`0.5x`–`2x`), loop, mute, resolution/duration/size metadata, keyboard shortcuts (`Space` play/pause, `←`/`→` seek ±5s, `M` mute), tab-switch state restore, one-click timestamp quoting to AI, and incompatible-codec (e.g., HEVC/H.265) hints.
@@ -83,7 +84,7 @@ All core rendering and editing engines are bundled locally with zero external CD
 
 The offline bundle pre-packages all pure-JS frontend dependencies, works across Windows / macOS / Linux, and requires no `npm install`.
 
-1. Download `antigravity-sidecar-studio-v1.6.2-offline.zip` from the [Releases page](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest).
+1. Download `antigravity-sidecar-studio-v1.6.4-offline.zip` from the [Releases page](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest).
 2. Extract it into the Antigravity global plugins directory:
    - **Windows**: `%USERPROFILE%\.gemini\config\plugins\`
    - **macOS / Linux**: `~/.gemini/config/plugins/`
@@ -109,8 +110,8 @@ The offline bundle pre-packages all pure-JS frontend dependencies, works across 
    ```powershell
    $pluginsDir = Join-Path $env:USERPROFILE ".gemini\config\plugins"
    New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
-   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.6.2-offline.zip"
-   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.2-offline.zip" -OutFile $zipPath
+   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.6.4-offline.zip"
+   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.4-offline.zip" -OutFile $zipPath
    Expand-Archive -Path $zipPath -DestinationPath $pluginsDir -Force
    Remove-Item $zipPath -Force
    ```
@@ -121,7 +122,7 @@ The offline bundle pre-packages all pure-JS frontend dependencies, works across 
    PLUGINS_DIR="$HOME/.gemini/config/plugins"
    mkdir -p "$PLUGINS_DIR"
    curl -fsSL -o /tmp/antigravity-sidecar-studio.zip \
-     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.2-offline.zip"
+     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.4-offline.zip"
    unzip -oq /tmp/antigravity-sidecar-studio.zip -d "$PLUGINS_DIR"
    rm -f /tmp/antigravity-sidecar-studio.zip
    ```
@@ -165,14 +166,15 @@ npm test   # Optional: run local self-tests
 | `.docx` | `docx-preview` native layout/in-place edit + `mammoth` + Word COM PDF | `docx-preview` native layout/in-place edit + `mammoth` + LibreOffice PDF | `docx-preview` native layout/in-place edit + `mammoth` |
 | `.xlsx` / `.csv` | Full SheetJS preview + `.xlsx` / `.csv` in-place write-back | Same as left | Same as left |
 | `.pdf` / `.md` / Code | Local `pdf.js` / `marked` / `KaTeX` / `highlight.js` (identical across platforms) | Same as left | Same as left |
+| `.html` / `.htm` | Offline static preview in a `blob:` iframe, plus source view | Same as left | Same as left |
 | `.png` / `.jpg` / `.webp` / `.svg` | Local 3-layer Canvas preview & annotation editor (identical across platforms) | Same as left | Same as left |
 | `.mp4` | Native HTML5 `<video>` + HTTP Range streaming (identical across platforms) | Same as left | Same as left |
 
 ## Security & Architecture
 
 - **Write Boundaries & Atomic Saves**: `POST /api/file/save` blocks writes to `brain/` and paths outside the workspace (including symlink escape detection), enforces optimistic locking via `baseVersion` content digest and `baseMtimeMs`, and performs atomic replacement using an exclusive temp file in the same directory. Locked files return HTTP `423` instead of falling back to unsafe in-place overwrites.
-- **Raw Reads, Streaming & Cache Isolation**: `/api/file/raw` and `/api/doc/cache-pdf` enforce `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox`, downgrading `.html` / `.svg` / `.xml` to plain-text MIME types. `/api/file/stream` strictly validates the path allowlist and `.mp4` extension with `nosniff` and sandbox CSP. Cached Office PDFs re-verify authorization against the source file path.
-- **Strict Offline CSP**: `index.html` enforces an offline Content Security Policy that only permits local `media-src 'self' blob:`, disables `object-src` and `frame-src`, and blocks external image or CSS `url(...)` requests.
+- **Raw Reads, Streaming & Cache Isolation**: `/api/file/raw` and `/api/doc/cache-pdf` enforce `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, and `Content-Security-Policy: default-src 'none'; sandbox`, downgrading `.html` / `.htm` / `.svg` / `.xml` to plain-text MIME types. `/api/file/stream` strictly validates the path allowlist and `.mp4` extension with `nosniff` and sandbox CSP. Cached Office PDFs re-verify authorization against the source file path.
+- **HTML Preview Isolation**. The parent page allows only Blob iframe documents with `frame-src blob:` and blocks embedded objects with `object-src 'none'`. The default static preview is strictly offline. It disables scripts and blocks linked resources and cross-document navigation. Enable scripts only for trusted local HTML during the current open. The sandbox, CSP, and browser API hardening restrict network access in that mode. Strict offline enforcement for untrusted active scripts requires host-level network isolation.
 - **Frontend Dependency Security**: `xlsx` is pinned to SheetJS official `0.20.3` (`cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`, fixing `CVE-2023-30533` and `CVE-2024-22363`). `pdfjs-dist` uses `3.11.174` for offline non-ESM compatibility with `isEvalSupported: false` enforced at runtime alongside a CSP without `unsafe-eval` to mitigate `CVE-2024-4367`.
 - **Cache Directory**: Converted Office PDF caches and temporary task files are stored under host-assigned `ANTIGRAVITY_EXECUTABLE_DATA_DIR/cache/office-pdf/`.
 

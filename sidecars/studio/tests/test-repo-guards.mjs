@@ -93,15 +93,17 @@ function runRepoGuards() {
   );
   assert.ok(cspMatch, 'index.html must define a Content-Security-Policy meta tag');
   const csp = cspMatch[3];
+  const directives = csp.split(';').map(value => value.trim().replace(/\s+/g, ' '));
   for (const required of [
     "default-src 'self'",
     "connect-src 'self'",
     "object-src 'none'",
-    "frame-src 'none'",
+    'frame-src blob:',
     "base-uri 'none'",
     "form-action 'none'",
   ]) {
-    assert.ok(csp.includes(required), `index.html CSP missing directive: ${required}`);
+    const name = required.split(' ')[0];
+    assert.deepEqual(directives.filter(value => value.split(' ')[0].toLowerCase() === name), [required]);
   }
   assert.doesNotMatch(csp, /(?:^|\s)\*(?:\s|;|$)|https?:|unsafe-eval/i, `index.html CSP too permissive: ${csp}`);
   checks += 1;
@@ -147,7 +149,7 @@ function runRepoGuards() {
 
   // 10. Preview extension parity across rules/AGENTS.md, SKILL.md, and workspace.mjs
   const skillText = readFileSync(join(REPO_ROOT, 'skills', 'sidecar-studio', 'SKILL.md'), 'utf8');
-  const corePreviewExts = ['.docx', '.xlsx', '.xls', '.csv', '.pptx', '.pdf', '.md', '.mp4'];
+  const corePreviewExts = ['.docx', '.xlsx', '.xls', '.csv', '.pptx', '.pdf', '.md', '.html', '.htm', '.mp4'];
   for (const ext of corePreviewExts) {
     assert.notEqual(classifyFile(`sample${ext}`), 'other', `workspace.mjs must classify ${ext}`);
     assert.ok(rulesText.includes(ext), `rules/AGENTS.md missing preview extension: ${ext}`);

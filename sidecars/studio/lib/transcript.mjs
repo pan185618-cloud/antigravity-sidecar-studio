@@ -240,7 +240,7 @@ function extractPathsFromText(text) {
   for (const m of text.matchAll(UNIX_OR_URI_PATH_RE)) found.push(m[0]);
   for (const m of text.matchAll(WIN_PATH_RE)) found.push(m[1]);
   // Quoted doc filenames/relative paths
-  const relDocRe = /["'`]([^"'`\r\n]{1,220}\.(?:docx|xlsx|xls|csv|pptx|pdf|md|mp4))["'`]/gi;
+  const relDocRe = /["'`]([^"'`\r\n]{1,220}\.(?:docx|xlsx|xls|csv|pptx|pdf|md|html?|mp4))["'`]/gi;
   for (const m of text.matchAll(relDocRe)) found.push(m[1]);
   return found;
 }

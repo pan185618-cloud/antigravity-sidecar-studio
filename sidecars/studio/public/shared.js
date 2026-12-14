@@ -12,6 +12,8 @@
     '.md': 'markdown',
     '.mdx': 'markdown',
     '.markdown': 'markdown',
+    '.html': 'html',
+    '.htm': 'html',
     '.png': 'image',
     '.jpg': 'image',
     '.jpeg': 'image',

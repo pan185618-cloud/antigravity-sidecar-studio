@@ -4,7 +4,7 @@ import { setImmediate } from 'node:timers/promises';
 import { isUnderRoot, makeHttpError, normalizeCase } from './security.mjs';
 import { classifyFile, isIgnoredName } from './workspace.mjs';
 
-const SEARCHABLE_CATEGORIES = new Set(['markdown', 'text', 'code']);
+const SEARCHABLE_CATEGORIES = new Set(['markdown', 'text', 'code', 'html']);
 const SEARCHABLE_EXTENSIONS = new Set(['.csv', '.tsv']);
 const CANDIDATE_LIMIT = 100;
 const SNIPPET_LENGTH = 240;

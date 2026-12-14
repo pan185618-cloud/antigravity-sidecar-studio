@@ -222,6 +222,7 @@
     let disposeOutline;
     let disposeFontControls = null;
     let flushActiveLiveBlock = null;
+    let htmlPreview = null;
     const codeScrollbars = global.WSMarkdownCodeScrollbar?.createController?.();
     const refreshCodeScrollbars = () => codeScrollbars?.refresh();
     const disposeCodeScrollbars = (root) => codeScrollbars?.dispose(root);
@@ -233,6 +234,7 @@
       disposeFontControls?.();
       disposeLiveView?.();
       disposeCodeScrollbars();
+      htmlPreview?.destroy();
       if (autoSaveTimer) clearTimeout(autoSaveTimer);
       if (splitPreviewTimer) clearTimeout(splitPreviewTimer);
       if (justSavedTimer) clearTimeout(justSavedTimer);
@@ -248,8 +250,10 @@
       file.mtimeMs = hdrMtime;
     }
     const isMarkdown = file.category === 'markdown';
+    const isHtml = file.category === 'html';
+    const hasRenderedView = isMarkdown || isHtml;
     let truncated = resp.headers.get('X-File-Truncated') === '1';
-    let text = isMarkdown && typeof resp.arrayBuffer === 'function'
+    let text = hasRenderedView && typeof resp.arrayBuffer === 'function'
       ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(await resp.arrayBuffer())
       : await resp.text();
     if (destroyed) return { getState: () => ({}), destroy: textDestroy };
@@ -265,6 +269,7 @@
     if (!truncated) global.WSRevisionStore?.record?.(file.path, { version: file.version || '', mtimeMs: file.mtimeMs, content: text, source: 'opened' });
     let mdMode = prevState?.mdMode || 'rendered'; // 'rendered' | 'live' | 'edit' | 'split' | 'source'
     if (!canEdit && mdMode !== 'source') mdMode = 'rendered';
+    if (isHtml && !['rendered', 'edit', 'split', 'source'].includes(mdMode)) mdMode = 'rendered';
     let codeMode = prevState?.codeMode || 'view'; // 'view' | 'edit'
     let softWrap = prevState?.softWrap !== false;
     let autoSave = prevState?.autoSave !== false;
@@ -272,8 +277,8 @@
     let saveInFlight = null;
     let editSeq = 0;
 
-    const baseBadge = isMarkdown
-      ? t('text.markdown')
+    const baseBadge = hasRenderedView
+      ? t(isHtml ? 'html.badge' : 'text.markdown')
       : file.ext
         ? t('text.codeBadge', { extension: file.ext.slice(1).toUpperCase() })
         : t('text.plain');
@@ -429,18 +434,22 @@
       const f = () => { el.scrollTop = Math.round(Math.min(1, r) * Math.max(0, el.scrollHeight - el.clientHeight)); };
       f(); global.requestAnimationFrame?.(f);
     };
-    const emitDoc = (mode) => stageEl.dispatchEvent(new CustomEvent('ws-doc-rendered', { bubbles: true, detail: { category: isMarkdown ? 'markdown' : 'text', mode } }));
+    const emitDoc = (mode) => stageEl.dispatchEvent(new CustomEvent('ws-doc-rendered', { bubbles: true, detail: { category: isHtml ? 'html' : isMarkdown ? 'markdown' : 'text', mode } }));
 
-    const renderCodeView = () => {
-      stageEl.innerHTML = '';
+    function showTruncatedWarning(container = stageEl) {
       if (truncated) {
         const warn = document.createElement('div');
         warn.style.cssText =
           'display:flex;align-items:center;gap:6px;padding:6px 12px;background:rgba(245,158,11,0.16);border-bottom:1px solid var(--ws-border);font-size:11.5px;';
         const warnIcon = global.WSIcons?.render ? global.WSIcons.render('ui-warn', { size: 13 }) : '';
         warn.innerHTML = `${warnIcon}<span>${escapeHtml(t('text.truncated'))}</span>`;
-        stageEl.appendChild(warn);
+        container.appendChild(warn);
       }
+    }
+
+    const renderCodeView = () => {
+      stageEl.innerHTML = '';
+      showTruncatedWarning();
 
       const lines = text.split(/\r?\n/);
       const extLang = file.ext?.replace(/^\./, '') || '';
@@ -487,7 +496,7 @@
       if (canEdit) {
         tbl.title = t('text.editTable');
         tbl.addEventListener('dblclick', () => {
-          if (isMarkdown) {
+          if (hasRenderedView) {
             mdMode = 'edit';
           } else {
             codeMode = 'edit';
@@ -870,11 +879,11 @@
       emitDoc('live');
     }
 
-    const renderEditorView = ({ splitMarkdown = false, autoFocus = false } = {}) => {
+    const renderEditorView = ({ split = false, autoFocus = false } = {}) => {
       const r = pendingRatio || getRatio(); pendingRatio = 0;
       stageEl.innerHTML = '';
       const shell = document.createElement('div');
-      shell.className = splitMarkdown ? 'ws-editor-split' : 'ws-editor-shell';
+      shell.className = split ? 'ws-editor-split' : 'ws-editor-shell';
 
       const ta = document.createElement('textarea');
       ta.className = 'ws-text-editor';
@@ -883,17 +892,21 @@
       ta.value = text;
 
       let previewArticle = null;
-      if (splitMarkdown) {
+      if (split) {
         const leftPane = document.createElement('div');
         leftPane.className = 'ws-editor-pane';
         leftPane.appendChild(ta);
 
         const rightPane = document.createElement('div');
         rightPane.className = 'ws-editor-pane';
-        previewArticle = document.createElement('article');
-        previewArticle.className = 'ws-md-body';
-        renderMarkdownInto(previewArticle);
-        rightPane.appendChild(previewArticle);
+        if (isHtml) {
+          htmlPreview.mount(rightPane, text);
+        } else {
+          previewArticle = document.createElement('article');
+          previewArticle.className = 'ws-md-body';
+          renderMarkdownInto(previewArticle);
+          rightPane.appendChild(previewArticle);
+        }
 
         shell.append(leftPane, rightPane);
       } else {
@@ -906,11 +919,15 @@
         editSeq += 1;
         updateSaveUi();
         scheduleAutoSave();
-        if (splitMarkdown && previewArticle) {
+        if (split) {
           if (splitPreviewTimer) clearTimeout(splitPreviewTimer);
           splitPreviewTimer = setTimeout(() => {
             splitPreviewTimer = null;
             if (destroyed) return;
+            if (isHtml) {
+              htmlPreview.update(text);
+              return;
+            }
             const snapshot = codeScrollbars?.snapshot() || [];
             disposeCodeScrollbars();
             renderMarkdownInto(previewArticle);
@@ -945,18 +962,20 @@
     left.className = 'ws-toolbar-group';
 
     const modeButtons = new Map();
+    let wrapBtn = null;
     function isEditingMode() {
-      return isMarkdown ? (mdMode === 'live' || mdMode === 'edit' || mdMode === 'split') : codeMode === 'edit';
+      return hasRenderedView ? (mdMode === 'live' || mdMode === 'edit' || mdMode === 'split') : codeMode === 'edit';
     }
 
     function syncToolbarActiveState() {
-      const currentKey = isMarkdown ? mdMode : codeMode;
+      const currentKey = hasRenderedView ? mdMode : codeMode;
       for (const [k, btn] of modeButtons.entries()) {
         btn.classList.toggle('is-active', k === currentKey);
       }
       const hideSaveControls = !isEditingMode() && !dirty;
       saveBtn?.classList.toggle('is-hidden', hideSaveControls);
       autoSaveBtn?.classList.toggle('is-hidden', hideSaveControls);
+      if (isHtml) wrapBtn?.classList.toggle('is-hidden', mdMode !== 'source');
     }
 
     function renderActiveView(autoFocus = false) {
@@ -965,32 +984,54 @@
       disposeOutline = null;
       disposeLiveView?.();
       disposeCodeScrollbars();
+      htmlPreview?.unmount();
       if (splitPreviewTimer) {
         clearTimeout(splitPreviewTimer);
         splitPreviewTimer = null;
       }
-      if (isMarkdown) {
-        if (mdMode === 'live' && canEdit) renderLiveMarkdownView();
-        else if (mdMode === 'edit' && canEdit) renderEditorView({ splitMarkdown: false, autoFocus });
-        else if (mdMode === 'split' && canEdit) renderEditorView({ splitMarkdown: true, autoFocus });
-        else if (mdMode === 'source') renderCodeView();
-        else renderMarkdownView();
-      } else if (codeMode === 'edit' && canEdit) renderEditorView({ splitMarkdown: false, autoFocus });
-      else renderCodeView();
+      if (hasRenderedView) {
+        if (mdMode === 'live' && canEdit) {
+          renderLiveMarkdownView();
+        } else if (mdMode === 'edit' && canEdit) {
+          renderEditorView({ autoFocus });
+        } else if (mdMode === 'split' && canEdit) {
+          renderEditorView({ split: true, autoFocus });
+        } else if (mdMode === 'source') {
+          renderCodeView();
+        } else if (isHtml) {
+          stageEl.replaceChildren();
+          if (truncated) {
+            const panel = document.createElement('div');
+            panel.className = 'ws-html-preview-panel';
+            stageEl.appendChild(panel);
+            showTruncatedWarning(panel);
+            htmlPreview.mount(panel, text);
+          } else {
+            htmlPreview.mount(stageEl, text);
+          }
+          emitDoc('rendered');
+        } else {
+          renderMarkdownView();
+        }
+      } else if (codeMode === 'edit' && canEdit) {
+        renderEditorView({ autoFocus });
+      } else {
+        renderCodeView();
+      }
     }
 
     const editIcon = global.WSIcons?.render ? global.WSIcons.render('ui-edit', { size: 12 }) : '';
 
-    if (isMarkdown) {
+    if (hasRenderedView) {
       const seg = document.createElement('div');
       seg.className = 'ws-seg';
       const modes = [
-        { key: 'rendered', label: t('text.rendered') },
+        { key: 'rendered', label: t(isHtml ? 'html.preview' : 'text.rendered') },
         ...(canEdit
           ? [
-              { key: 'live', label: `${editIcon}<span>${escapeHtml(t('text.inlineEdit'))}</span>`, html: true },
-              { key: 'edit', label: t('text.sourceEdit') },
-              { key: 'split', label: t('text.split') },
+              ...(!isHtml ? [{ key: 'live', label: `${editIcon}<span>${escapeHtml(t('text.inlineEdit'))}</span>`, html: true }] : []),
+              { key: 'edit', label: t(isHtml ? 'html.edit' : 'text.sourceEdit') },
+              { key: 'split', label: t(isHtml ? 'html.split' : 'text.split') },
             ]
           : []),
         { key: 'source', label: t('text.source') },
@@ -1021,36 +1062,36 @@
         seg.appendChild(btn);
       }
       left.appendChild(seg);
-    } else {
-      if (canEdit) {
-        const seg = document.createElement('div');
-        seg.className = 'ws-seg';
-        const bView = document.createElement('button');
-        bView.type = 'button';
-        bView.textContent = t('text.readOnly');
-        bView.className = codeMode === 'view' ? 'is-active' : '';
-        const bEdit = document.createElement('button');
-        bEdit.type = 'button';
-        bEdit.innerHTML = `${editIcon}<span>${escapeHtml(t('text.liveEdit'))}</span>`;
-        bEdit.className = codeMode === 'edit' ? 'is-active' : '';
+    } else if (canEdit) {
+      const seg = document.createElement('div');
+      seg.className = 'ws-seg';
+      const bView = document.createElement('button');
+      bView.type = 'button';
+      bView.textContent = t('text.readOnly');
+      bView.className = codeMode === 'view' ? 'is-active' : '';
+      const bEdit = document.createElement('button');
+      bEdit.type = 'button';
+      bEdit.innerHTML = `${editIcon}<span>${escapeHtml(t('text.liveEdit'))}</span>`;
+      bEdit.className = codeMode === 'edit' ? 'is-active' : '';
 
-        bView.addEventListener('click', () => {
-          codeMode = 'view';
-          syncToolbarActiveState();
-          renderActiveView(false);
-        });
-        bEdit.addEventListener('click', () => {
-          codeMode = 'edit';
-          syncToolbarActiveState();
-          renderActiveView(true);
-        });
-        modeButtons.set('view', bView);
-        modeButtons.set('edit', bEdit);
-        seg.append(bView, bEdit);
-        left.appendChild(seg);
-      }
+      bView.addEventListener('click', () => {
+        codeMode = 'view';
+        syncToolbarActiveState();
+        renderActiveView(false);
+      });
+      bEdit.addEventListener('click', () => {
+        codeMode = 'edit';
+        syncToolbarActiveState();
+        renderActiveView(true);
+      });
+      modeButtons.set('view', bView);
+      modeButtons.set('edit', bEdit);
+      seg.append(bView, bEdit);
+      left.appendChild(seg);
+    }
 
-      const wrapBtn = document.createElement('button');
+    if (!isMarkdown) {
+      wrapBtn = document.createElement('button');
       wrapBtn.type = 'button';
       wrapBtn.className = `ws-chip-btn ${softWrap ? 'is-active' : ''}`;
       wrapBtn.textContent = t('text.wrap');
@@ -1064,6 +1105,7 @@
 
     const right = document.createElement('div');
     right.className = 'ws-toolbar-group';
+    if (isHtml) htmlPreview = global.WSHtmlPreview.createController(right);
 
     if (canEdit) {
       autoSaveBtn = document.createElement('button');

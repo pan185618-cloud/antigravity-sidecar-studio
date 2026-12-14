@@ -4,6 +4,22 @@
 
 本文件记录 Sidecar Studio（`antigravity-sidecar-studio`）所有正式版本的主要变更。各版本离线整合包与 SHA-256 校验信息请前往对应的 [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases) 页面获取。
 
+## [v1.6.4](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.4) (2026-12-13)
+
+- **修复标签栏自动灌入对话产生物、关闭后复活与重载顶替问题（Issue #10）**：
+  - **标签栏与对话产生物彻底解耦**：顶部标签栏仅管理用户显式打开的文件（通过文件树、`sidecar://?file=` 链接、`Ctrl+K`、欢迎页或「对话产物」弹窗），不再将整段对话提及/读取/修改的所有文件自动合并进标签栏，也不再因文件被修改而复活已关闭标签或自动抢占预览区。
+  - **非侵入式「对话产物」入口与欢迎页分组**：标签栏右侧原「仅看文档」按钮升级为「对话产物 (`N`)」按需弹窗（内置「仅看文档 / 全部文件」切换与「已打开」标记，会话运行期出现新/更新产物时仅亮轻量圆点提示，点开弹窗消点、点击条目才打开）；无激活标签且无 `?file=` 时默认停留欢迎页，并分组展示「本对话产物」与「工作区文档」快捷入口。
+  - **服务端按工作区持久化标签页状态**：新增 `lib/tab-sessions.mjs`（`dataDir/tab-sessions.json` 原子写入）与 `GET/POST /api/workspace/tabs`，按工作区根路径集合隔离保存已打开标签与激活文件（跨重启/换端口不丢失）；仅落盘工作区内真实文件（跳过工作区外临时授权与 `brain/<convId>` 产物），恢复时静默跳过已删文件并兜底回退激活项；`?file=` 深链优先激活目标并保留原有标签，运行中切换工作区自动切换目标工作区标签并保护未保存编辑；内置单工作区上限 30 标签、LRU 最多 30 工作区及 hydration 防覆盖保护。
+  - **测试覆盖**：新增 `tests/test-tab-sessions-api.mjs`、`tests/test-tab-sessions-ui.mjs`（`TabSessionStore` 单测、`/api/workspace/tabs` 集成测试、Issue #10 完整 JSDOM 前端回归测试）与属性测试覆盖。
+
+## [v1.6.3](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.3) (2026-12-12)
+
+- **新增 HTML 离线沙箱预览与源码切换支持（Issue #9）**：
+  - **多模式切换与编辑复用**：点击 `.html` / `.htm` 文件默认进入渲染预览视图；工作区内可写文件提供 **预览 / 编辑 / 分栏（左码右实时防抖预览）/ 源码** 四种模式，工作区外只读或截断大文件提供 **预览 / 源码** 两种模式，完整保留保存、自动保存、`Ctrl+S`、一键复制与源码划词锚点定位；自动换行仅在源码视图显示，截断大文件警告与预览区统一收口于单面板内避免双竖向滚动条。
+  - **严格离线沙箱与按需脚本隔离**：主页面 CSP 最小化收紧为 `frame-src blob:`，通过自动 `URL.revokeObjectURL` 回收的 `blob:` iframe 隔离渲染，彻底阻断同源（Studio 本地服务）与跨源导航；默认 `sandbox=""` 严格禁止脚本执行，工具栏提供**单次有效**的「启用脚本」开关（切换为 `sandbox="allow-scripts"`，始终不授予 `allow-same-origin` / `allow-top-navigation` / `allow-popups` / `allow-forms`，切文件或重开自动恢复禁脚本）。
+  - **DOM 序列化前置加固与按需提示条**：预览 HTML 经 `DOMParser` 统一解析序列化，在 `<head>` 最前置注入严格离线 CSP、`x-dns-prefetch-control: off` 与启用脚本时的 `RTCPeerConnection` / `RTCDataChannel` / `sendBeacon` 纵深防御冻结，移除 `<base>`、`meta refresh` 与网络预取提示，同时保留带 XML 声明文档的 `lang`/`dir`/`class` 元数据；按需显示可关闭轻量提示条（精准识别可执行脚本、事件处理器及受阻的外链/本地相对/SVG/CSS `image-set()`/`file:` 资源，忽略纯静态 HTML 与 JSON/模板数据块）。
+  - **生态接入与回归验证**：将 `.html` / `.htm` 纳入文档分类（「仅文档/媒体」筛选）、外部只读预览白名单（`/api/file/allow-preview`，保持 `/api/file/raw` 纯文本降级与 `ACTIVE_DOC_EXTS` 隔离头不变）、内容搜索、轨迹引用、Diff Review、`sidecar.json`、`rules/AGENTS.md` 与中英双语 i18n；新增 `html-preview.js`、`test-html-preview.mjs`（12 项单测）与 Edge 回环安全回归脚本 `test-html-preview-edge.mjs`。
+
 ## [v1.6.2](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.2) (2026-12-07)
 
 - **工作台图标体系升级为 Google Material Symbols Rounded（Issue #8）**：

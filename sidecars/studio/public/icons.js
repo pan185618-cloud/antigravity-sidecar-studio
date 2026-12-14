@@ -98,7 +98,7 @@
     if (mapped === 'image') return 'image';
     if (mapped === 'video') return 'video';
     if (ext === '.py') return 'code-py';
-    if (ext === '.html' || ext === '.htm') return 'code-html';
+    if (mapped === 'html' || ext === '.html' || ext === '.htm') return 'code-html';
     if (ext === '.json' || ext === '.jsonl' || ext === '.yaml' || ext === '.yml' || ext === '.toml') {
       return 'code-json';
     }

@@ -22,7 +22,9 @@
           ".csv",
           ".pptx",
           ".pdf",
-          ".md"
+          ".md",
+          ".html",
+          ".htm"
         ]
       }
     ]

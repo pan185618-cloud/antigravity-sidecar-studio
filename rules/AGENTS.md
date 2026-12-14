@@ -1,6 +1,6 @@
 # Sidecar Studio Preview Links
 
-When creating, modifying, or delivering supported files (`.docx`, `.xlsx`, `.xls`, `.csv`, `.pptx`, `.pdf`, `.md`, `.mp4`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.svg`), include Sidecar Studio preview links:
+When creating, modifying, or delivering supported files (`.docx`, `.xlsx`, `.xls`, `.csv`, `.pptx`, `.pdf`, `.md`, `.html`, `.htm`, `.mp4`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.svg`), include Sidecar Studio preview links:
 - **1–3 files**: link each `[Open <filename> in Sidecar Studio](sidecar://antigravity-sidecar-studio/studio/?file=<URL-encoded-absolute-path>)`
 - **>3 files**: link the main deliverable above, plus `[Preview in Sidecar Studio](sidecar://antigravity-sidecar-studio/studio/)` at the end.
 

@@ -4,7 +4,7 @@
   const bridge = () => global.WSStudioBridge;
   const state = () => bridge()?.getState();
   const byId = id => doc.getElementById(id);
-  const handles = file => !!file && (['markdown', 'text', 'csv', 'code'].includes(file.category) || /\.csv$/i.test(file.path));
+  const handles = file => !!file && (['markdown', 'text', 'csv', 'code', 'html'].includes(file.category) || /\.csv$/i.test(file.path));
   const t = (name, fallback) => {
     const key = `diff.${name}`, value = global.WSI18n?.t(key, {}, fallback);
     return value && value !== key ? value : fallback;
@@ -95,7 +95,9 @@
     if (/\.csv$/i.test(view.file.path)) {
       try { content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
       catch { content = new TextDecoder('gb18030').decode(bytes); }
-    } else content = new TextDecoder('utf-8', { ignoreBOM: view.file.category === 'markdown' }).decode(bytes);
+    } else content = new TextDecoder('utf-8', {
+      ignoreBOM: ['markdown', 'html'].includes(view.file.category),
+    }).decode(bytes);
     const stamp = response.headers.get('X-File-Mtime');
     return { content, path: view.file.path, version: response.headers.get('X-File-Version') || '', mtimeMs: stamp == null ? null : Number(stamp) };
   }

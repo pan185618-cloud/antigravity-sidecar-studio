@@ -8,7 +8,7 @@ description: 打开与使用 Sidecar Studio 三合一侧边栏工作台（工作
 ## 侧边栏与文件直达链接
 
 - 打开工作台：`[在 Sidecar Studio 中预览](sidecar://antigravity-sidecar-studio/studio/)`
-- 直达文件（`.docx`/`.xlsx`/`.xls`/`.csv`/`.pptx`/`.pdf`/`.md`/`.mp4`/图片/代码）：
+- 直达文件（`.docx`/`.xlsx`/`.xls`/`.csv`/`.pptx`/`.pdf`/`.md`/`.html`/`.htm`/`.mp4`/图片/代码）：
   `[在 Sidecar Studio 中打开 <文件名>](sidecar://antigravity-sidecar-studio/studio/?file=<URL编码后的绝对路径>)`
 - 路径统一正斜杠 `/`，对空格 (`%20`)、`(` (`%28`)、`)` (`%29`)、`#` (`%23`) 做 percent-encoding。
 

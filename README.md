@@ -4,7 +4,7 @@
   <p><strong>把文档工作台装进 Google Antigravity 全局侧边栏</strong></p>
   <p>
     <a href="https://github.com/burnerous/antigravity-sidecar-studio/releases/latest">
-      <img src="https://img.shields.io/badge/Release-v1.6.2-3b82f6?style=flat-square" alt="Release" />
+      <img src="https://img.shields.io/badge/Release-v1.6.4-3b82f6?style=flat-square" alt="Release" />
     </a>
     <a href="./LICENSE">
       <img src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square" alt="MIT License" />
@@ -52,6 +52,7 @@
 - **Excel / CSV (`.xlsx` / `.xls` / `.csv`)**：基于本地 SheetJS 解析与编辑，支持多工作表、合并单元格锚点保护、冻结表头与首列、实时搜索与列筛选、UTF-8 / GB18030 自动识别以及 CSV（RFC 4180）原样写回（`.xls` 为避免公式丢失默认只读）；选中单元格区域可直接转为 Markdown 表格引用发给 AI。
 - **PowerPoint (`.pptx`)**：使用内置纯 JS OOXML 渲染器即时打开，支持文本框、表格与演讲者备注原位编辑写回；后台可调用本机 PowerPoint COM / LibreOffice 生成缓存 PDF，自动切换为像素级幻灯片视图。
 - **PDF (`.pdf`)**：基于本地 `pdfjs-dist`（`isEvalSupported: false`，内置 `cmaps/` 与 `standard_fonts/`），支持按需懒渲染、离屏画布内存回收、翻页、缩放、目录大纲与文本层划词。
+- **HTML (`.html`, `.htm`)** 支持单文件沙箱预览和源码查看。可写文件支持编辑和实时分栏预览。
 - **Markdown 与代码**：支持 Markdown「预览直编」（点击任意渲染区块原地编辑、直接勾选任务清单复选框、双击排版预览进入编辑、内置快捷格式条与跨块键盘导航，未改区块及表格/代码块字节无损保留）与离线 KaTeX 数学公式渲染（`$...$` / `$$...$$` / `\(...\)` / `\[...\]`，划词引用自动还原原始 LaTeX），同时提供源码编辑、双栏预览与自动换行。
 - **图片标注与编辑**：独立三层非破坏性画布与底部悬浮工具栏，支持画笔、矩形、椭圆、箭头、文字、马赛克、`#1/#2` 区域评论图钉、标注/像素双模式擦除、8 手柄裁剪/等比缩放/90° 旋转翻转与撤销重做；支持覆盖原图、另存副本、复制剪贴板，或将标注图保存至同目录并携带坐标批注发给 AI（支持工作区与当前会话产物目录）。
 - **MP4 视频预览**：通过本地 HTTP Byte-Range 接口（`/api/file/stream`，支持 `200`/`206`/`416` 分片拖拽与大文件流式读取）驱动原生 HTML5 `<video>` 播放，支持倍速（`0.5x`–`2x`）、循环、静音、分辨率/时长/体积显示、快捷键（`Space` 播放/暂停、`←`/`→` 快退/快进 5 秒、`M` 静音）、切换标签状态恢复、一键引用时间点发给 AI，以及不兼容编码（如 HEVC/H.265）提示。
@@ -85,7 +86,7 @@
 
 离线整合包已预先打包全部纯 JS 离线前端依赖，跨 Windows / macOS / Linux 通用，解压即用，无需运行 `npm install`。
 
-1. 前往 [Releases 页面](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest) 下载 `antigravity-sidecar-studio-v1.6.2-offline.zip`。
+1. 前往 [Releases 页面](https://github.com/burnerous/antigravity-sidecar-studio/releases/latest) 下载 `antigravity-sidecar-studio-v1.6.4-offline.zip`。
 2. 解压到 Antigravity 全局插件目录：
    - **Windows**：`%USERPROFILE%\.gemini\config\plugins\`
    - **macOS / Linux**：`~/.gemini/config/plugins/`
@@ -111,8 +112,8 @@
    ```powershell
    $pluginsDir = Join-Path $env:USERPROFILE ".gemini\config\plugins"
    New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
-   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.6.2-offline.zip"
-   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.2-offline.zip" -OutFile $zipPath
+   $zipPath = Join-Path $env:TEMP "antigravity-sidecar-studio-v1.6.4-offline.zip"
+   Invoke-WebRequest -Uri "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.4-offline.zip" -OutFile $zipPath
    Expand-Archive -Path $zipPath -DestinationPath $pluginsDir -Force
    Remove-Item $zipPath -Force
    ```
@@ -123,7 +124,7 @@
    PLUGINS_DIR="$HOME/.gemini/config/plugins"
    mkdir -p "$PLUGINS_DIR"
    curl -fsSL -o /tmp/antigravity-sidecar-studio.zip \
-     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.2-offline.zip"
+     "https://github.com/burnerous/antigravity-sidecar-studio/releases/latest/download/antigravity-sidecar-studio-v1.6.4-offline.zip"
    unzip -oq /tmp/antigravity-sidecar-studio.zip -d "$PLUGINS_DIR"
    rm -f /tmp/antigravity-sidecar-studio.zip
    ```
@@ -167,14 +168,15 @@ npm test   # 可选：运行本地自测
 | `.docx` | `docx-preview` 原生排版/原位编辑 + `mammoth` + Word COM PDF | `docx-preview` 原生排版/原位编辑 + `mammoth` + LibreOffice PDF | `docx-preview` 原生排版/原位编辑 + `mammoth` |
 | `.xlsx` / `.csv` | SheetJS 全功能预览 + `.xlsx` / `.csv` 原位写回 | 同左 | 同左 |
 | `.pdf` / `.md` / 代码 | 本地 `pdf.js` / `marked` / `KaTeX` / `highlight.js`（全平台一致） | 同左 | 同左 |
+| `.html` / `.htm` | 通过 `blob:` iframe 提供离线静态预览和源码查看 | 同左 | 同左 |
 | `.png` / `.jpg` / `.webp` / `.svg` | 本地三层 Canvas 预览与标注编辑（全平台一致） | 同左 | 同左 |
 | `.mp4` | 原生 HTML5 `<video>` + HTTP Range 流式传输（全平台一致） | 同左 | 同左 |
 
 ## 安全与架构
 
 - **写入边界与原子保存**：`POST /api/file/save` 禁止写入 `brain/` 及工作区外路径（含符号链接越界检测），要求通过 `baseVersion` 内容摘要与 `baseMtimeMs` 乐观锁校验，并以同目录排他临时文件执行原子替换；文件被外部锁定时返回 HTTP `423`，不退化为不安全的原地覆写。
-- **原始读取、流式传输与缓存隔离**：`/api/file/raw` 与 `/api/doc/cache-pdf` 强制设置 `Content-Disposition: attachment`、`X-Content-Type-Options: nosniff` 和 `Content-Security-Policy: default-src 'none'; sandbox`，并将 `.html` / `.svg` / `.xml` 降级为纯文本 MIME；`/api/file/stream` 严格校验路径白名单与 `.mp4` 扩展名，同样附带 `nosniff` 与沙箱 CSP；Office PDF 缓存按源文件路径权限重验授权。
-- **严格离线 CSP**：前端 `index.html` 启用离线内容安全策略，仅放行本地 `media-src 'self' blob:`，禁用 `object-src` / `frame-src`，阻止外部图片与 CSS `url(...)` 请求。
+- **原始读取、流式传输与缓存隔离**：`/api/file/raw` 与 `/api/doc/cache-pdf` 强制设置 `Content-Disposition: attachment`、`X-Content-Type-Options: nosniff` 和 `Content-Security-Policy: default-src 'none'; sandbox`，并将 `.html` / `.htm` / `.svg` / `.xml` 降级为纯文本 MIME；`/api/file/stream` 严格校验路径白名单与 `.mp4` 扩展名，同样附带 `nosniff` 与沙箱 CSP；Office PDF 缓存按源文件路径权限重验授权。
+- **HTML 预览隔离**。主页面的 `frame-src blob:` 只允许 Blob iframe，`object-src 'none'` 禁用嵌入式对象。默认静态预览严格离线，禁用脚本并阻止外链、本地引用资源和跨文档导航。仅为可信的本地 HTML 启用脚本，设置只在本次打开期间有效。启用后，沙箱、CSP 和浏览器 API 限制会约束网络访问。对不可信的活动脚本实施严格离线需要宿主提供网络隔离。
 - **前端依赖安全**：`xlsx` 锁定至 SheetJS 官方版本 `0.20.3`（`cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz`，修复 `CVE-2023-30533` 与 `CVE-2024-22363`）；`pdfjs-dist` 使用 `3.11.174` 以兼容离线非 ESM 打包，运行时强制开启 `isEvalSupported: false` 并配合无 `unsafe-eval` 的页面 CSP 缓解 `CVE-2024-4367`。
 - **缓存目录**：Office 转换 PDF 缓存与任务临时目录位于宿主分配的 `ANTIGRAVITY_EXECUTABLE_DATA_DIR/cache/office-pdf/`。
 

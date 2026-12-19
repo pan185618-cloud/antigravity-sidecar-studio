@@ -25,6 +25,7 @@
     mode = 'document', // 'document' | 'slide'
     prevState = null,
     onSlideChange = null,
+    onPageRendered = null,
     extraToolbarRight = null,
     registerCleanup = null,
     isStale = null,
@@ -38,23 +39,68 @@
   }) {
     const pdfjs = getPdfJs();
     let destroyed = false;
+    let pageRenderSeq = 0;
     let pdfDoc = null;
     let loadingTask = null;
     let observer = null;
     let scrollEl = null;
     let slideStageEl = null;
     let keyHandler = null;
-    let resizeTimer = null, resizeObserver = null, regionQuoteCtrl = null, restoreTimer = null, restoringScroll = false, consumedInit = false, lastStageW = 0;
+    let resizeTimer = null, resizeObserver = null, regionQuoteCtrl = null, restoreTimer = null, restoringScroll = false, consumedInit = false;
     const activeRenderTasks = new Set();
     const activeTextLayers = new Set();
+    const renderQueue = [];
+    const visiblePages = new Set();
+    let drainingQueue = false;
+    let viewEpoch = 0;
 
     const checkDead = () => destroyed || Boolean(isStale?.());
 
     const cancelActiveTasks = () => {
+      viewEpoch += 1;
+      renderQueue.length = 0;
+      visiblePages.clear();
       for (const s of [activeRenderTasks, activeTextLayers]) {
-        for (const x of s) try { x.cancel(); } catch {}
+        for (const x of s) {
+          try {
+            x.cancel();
+          } catch {}
+        }
         s.clear();
       }
+    };
+
+    const drainRenderQueue = async () => {
+      if (drainingQueue) return;
+      drainingQueue = true;
+      try {
+        while (renderQueue.length > 0) {
+          const pick = renderQueue.findLastIndex((c) => visiblePages.has(c.pageNum) && c.box.dataset.queued === '1');
+          const item = pick >= 0 ? renderQueue.splice(pick, 1)[0] : renderQueue.shift();
+          delete item.box.dataset.queued;
+          if (
+            checkDead() ||
+            item.epoch !== viewEpoch ||
+            !item.box.isConnected ||
+            item.box.dataset.rendered !== '1'
+          ) {
+            continue;
+          }
+          await renderPageIntoBox(item.pageNum, item.box, item.scale, { expectedEpoch: item.epoch });
+        }
+      } finally {
+        drainingQueue = false;
+        if (renderQueue.length > 0 && !checkDead()) {
+          void drainRenderQueue();
+        }
+      }
+    };
+
+    const enqueuePageRender = (pageNum, box, scale) => {
+      if (box.dataset.queued === '1') return;
+      box.dataset.queued = '1';
+      renderQueue.push({ pageNum, box, scale, epoch: viewEpoch });
+      void drainRenderQueue();
     };
 
     const destroy = () => {
@@ -100,19 +146,27 @@
       isEvalSupported: false,
     });
 
-    pdfDoc = await loadingTask.promise;
-    if (checkDead()) return deadCtrl();
+    let firstBaseViewport;
+    let outline;
+    try {
+      pdfDoc = await loadingTask.promise;
+      if (checkDead()) return deadCtrl();
+
+      const firstPage = await pdfDoc.getPage(1);
+      if (checkDead()) return deadCtrl();
+      firstBaseViewport = firstPage.getViewport({ scale: 1 });
+      outline = await pdfDoc.getOutline().catch(() => null);
+      if (checkDead()) return deadCtrl();
+    } catch (err) {
+      destroy();
+      throw err;
+    }
 
     const numPages = pdfDoc.numPages;
     const initRatio = !prevState?.page && Number.isFinite(prevState?.scrollRatio) && prevState.scrollRatio > 0 ? Math.min(1, prevState.scrollRatio) : null;
     if (initRatio !== null) currentPage = Math.min(numPages, Math.max(1, Math.floor(initRatio * numPages) + 1));
     if (currentPage > numPages) currentPage = numPages;
 
-    const firstPage = await pdfDoc.getPage(1);
-    if (checkDead()) return deadCtrl();
-    const firstBaseViewport = firstPage.getViewport({ scale: 1 });
-    const outline = await pdfDoc.getOutline().catch(() => null);
-    if (checkDead()) return deadCtrl();
 
     // Build toolbar UI
     toolbarEl.classList.remove('is-hidden');
@@ -203,16 +257,26 @@
       return Math.min(Math.max(availW / pageViewport1x.width, 0.35), 2.2);
     }
 
-    async function renderPageIntoBox(pageNum, pageBox, scale) {
-      if (checkDead()) return;
+    async function renderPageIntoBox(pageNum, pageBox, scale, opts = {}) {
+      const { expectedEpoch = null, isAborted = null, onTask = null } = opts;
+      const staleBox = () =>
+        checkDead() ||
+        (expectedEpoch != null && expectedEpoch !== viewEpoch) ||
+        Boolean(isAborted?.()) ||
+        !pageBox.isConnected ||
+        (pageBox.dataset.rendered != null && pageBox.dataset.rendered !== '1');
+      if (staleBox()) return;
       const page = await pdfDoc.getPage(pageNum);
-      if (checkDead()) return;
+      if (staleBox()) return;
 
       const viewport = page.getViewport({ scale });
       const dpr = Math.min(global.devicePixelRatio || 1, 2);
       const cssW = Math.max(1, Math.floor(viewport.width));
       const cssH = Math.max(1, Math.floor(viewport.height));
 
+      const renderToken = String(++pageRenderSeq);
+      pageBox.dataset.pageNumber = String(pageNum);
+      pageBox.dataset.renderToken = renderToken;
       pageBox.innerHTML = '';
       pageBox.style.width = `${cssW}px`;
       pageBox.style.height = `${cssH}px`;
@@ -242,6 +306,7 @@
         transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
       });
       activeRenderTasks.add(renderTask);
+      onTask?.('render', renderTask);
 
       try {
         await renderTask.promise;
@@ -254,11 +319,11 @@
         activeRenderTasks.delete(renderTask);
       }
 
-      if (checkDead()) return;
+      if (staleBox() || pageBox.dataset.renderToken !== renderToken || !canvas.isConnected) return;
 
       try {
         const textContent = await page.getTextContent();
-        if (checkDead()) return;
+        if (staleBox() || pageBox.dataset.renderToken !== renderToken || !canvas.isConnected) return;
         const tlTask = pdfjs.renderTextLayer({
           textContentSource: textContent,
           container: textLayerDiv,
@@ -266,12 +331,36 @@
           textDivs: [],
         });
         activeTextLayers.add(tlTask);
-        await tlTask.promise;
-        activeTextLayers.delete(tlTask);
-        if (!checkDead()) stageEl.dispatchEvent(new CustomEvent('ws-pdf-page-rendered', { bubbles: true, detail: { page: pageNum, pageEl: pageBox, textLayer: textLayerDiv } }));
+        onTask?.('text', tlTask);
+        try {
+          await tlTask.promise;
+        } finally {
+          activeTextLayers.delete(tlTask);
+        }
+        if (!checkDead() && !staleBox() && pageBox.dataset.renderToken === renderToken && canvas.isConnected) {
+          stageEl.dispatchEvent(new CustomEvent('ws-pdf-page-rendered', { bubbles: true, detail: { page: pageNum, pageEl: pageBox, textLayer: textLayerDiv } }));
+        }
       } catch (err) {
         if (err?.name !== 'AbortException') {
           console.warn('PDF textLayer error:', err);
+        }
+      }
+
+      if (staleBox() || pageBox.dataset.renderToken !== renderToken || !canvas.isConnected) return;
+      if (typeof onPageRendered === 'function') {
+        try {
+          onPageRendered({
+            pageNum,
+            slideIndex: pageNum - 1,
+            pageBox,
+            canvas,
+            textLayerDiv,
+            scale,
+            widthPx: cssW,
+            heightPx: cssH,
+          });
+        } catch (err) {
+          console.warn('PDF onPageRendered hook error:', err);
         }
       }
     }
@@ -405,39 +494,59 @@
         pageBoxes.push(box);
       }
 
-      restoringScroll = true;
-      if (restoreTimer) clearTimeout(restoreTimer);
+      if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null; }
       const maxS = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
       const visPad = Math.min(80, (scrollEl.clientHeight || 320) * 0.25);
       const tgt = pos?.page >= 1 ? pageBoxes[pos.page - 1] : null;
+      const beforeScrollTop = scrollEl.scrollTop;
+      let didScrollIntoView = false;
+      restoringScroll = true;
       if (pos?.scrollTop > 0) {
         scrollEl.scrollTop = Math.min(maxS || pos.scrollTop, pos.scrollTop);
         updatePageUi(getVisiblePos(pageBoxes, visPad).page);
       } else if (tgt) {
         const sr = scrollEl.getBoundingClientRect(), br = tgt.getBoundingClientRect();
         if (br.height > 0) scrollEl.scrollTop = Math.max(0, scrollEl.scrollTop + br.top - sr.top + Math.round((pos.pageOffsetRatio || 0) * br.height));
-        else if (pos.page > 1) tgt.scrollIntoView?.({ block: 'start' });
+        else if (pos.page > 1) { tgt.scrollIntoView?.({ block: 'start' }); didScrollIntoView = true; }
         updatePageUi(pos.page);
       } else if (pos?.scrollRatio > 0) {
         scrollEl.scrollTop = Math.round(Math.min(1, pos.scrollRatio) * maxS);
         updatePageUi(getVisiblePos(pageBoxes, visPad).page);
-      } else if (currentPage > 1) pageBoxes[currentPage - 1]?.scrollIntoView?.({ block: 'start' });
-      restoreTimer = setTimeout(() => { restoreTimer = null; restoringScroll = false; }, 180);
+      } else if (currentPage > 1) {
+        pageBoxes[currentPage - 1]?.scrollIntoView?.({ block: 'start' });
+        didScrollIntoView = true;
+      }
+      if (didScrollIntoView || scrollEl.scrollTop !== beforeScrollTop) {
+        restoreTimer = setTimeout(() => { restoreTimer = null; restoringScroll = false; }, 180);
+      } else {
+        restoringScroll = false;
+      }
 
       observer = new IntersectionObserver(
         (entries) => {
           let hit = false;
-          for (const e of entries) {
-            if (!e.isIntersecting) continue;
+          for (const entry of entries) {
+            const box = entry.target;
+            const p = Number(box.dataset.pageNumber);
+            if (!entry.isIntersecting) {
+              visiblePages.delete(p);
+              if (box.dataset.queued === '1') { delete box.dataset.queued; box.dataset.rendered = '0'; }
+              continue;
+            }
             hit = true;
-            const box = e.target, p = +box.dataset.pageNumber;
-            if (box.dataset.rendered === '0') { box.dataset.rendered = '1'; renderPageIntoBox(p, box, scale); }
+            visiblePages.add(p);
+            if (box.dataset.rendered === '0') {
+              box.dataset.rendered = '1';
+              enqueuePageRender(p, box, scale);
+            }
             if (numPages > 12) {
               for (const b of pageBoxes) {
                 const bp = +b.dataset.pageNumber;
                 if (b.dataset.rendered === '1' && Math.abs(bp - p) > 6) {
                   for (const cv of b.querySelectorAll('canvas')) cv.width = cv.height = 0;
                   b.dataset.rendered = '0';
+                  delete b.dataset.queued;
+                  delete b.dataset.renderToken;
                   b.innerHTML = pagePh(bp);
                 }
               }
@@ -450,10 +559,9 @@
       for (const box of pageBoxes) observer.observe(box);
     }
 
-    const thumbCanvases = [];
-
     async function renderSlideStage() {
       cancelActiveTasks();
+      const stageEpoch = viewEpoch;
       if (observer) {
         observer.disconnect();
         observer = null;
@@ -476,7 +584,7 @@
 
       const filmstrip = document.createElement('div');
       filmstrip.className = 'ws-slide-filmstrip';
-      thumbCanvases.length = 0;
+      const thumbs = [];
 
       for (let p = 1; p <= numPages; p++) {
         const btn = document.createElement('button');
@@ -495,61 +603,87 @@
         btn.append(c, lbl);
         btn.addEventListener('click', () => goToPage(p));
         filmstrip.appendChild(btn);
-        thumbCanvases.push({ pageNum: p, canvas: c, btn, rendered: false });
+        thumbs.push({ pageNum: p, canvas: c, btn, rendered: false });
       }
       if (showFilmstrip) shell.appendChild(filmstrip);
 
       stageEl.appendChild(shell);
 
+      let slideRenderSeq = 0;
+      let activeSlideTask = null;
+      let activeSlideTl = null;
+
       const renderCurrentSlide = async () => {
-        if (checkDead()) return;
-        const page = await pdfDoc.getPage(currentPage);
-        if (checkDead()) return;
+        if (checkDead() || stageEpoch !== viewEpoch) return;
+        const mySeq = ++slideRenderSeq;
+        const targetPage = currentPage;
+        try { activeSlideTask?.cancel?.(); } catch {}
+        try { activeSlideTl?.cancel?.(); } catch {}
+        activeSlideTask = null;
+        activeSlideTl = null;
+        const isAborted = () => mySeq !== slideRenderSeq || stageEpoch !== viewEpoch;
+
+        const page = await pdfDoc.getPage(targetPage);
+        if (checkDead() || isAborted()) return;
         const vp1 = page.getViewport({ scale: 1 });
         const scale = computeScaleForBox(vp1, slideStageEl);
         zoomLabelBtn.textContent =
           zoomMode === 'fit' ? t('viewer.fitPercent', { percent: Math.round(scale * 100) }) : `${Math.round(scale * 100)}%`;
-        slideBox.dataset.pageNumber = String(currentPage);
-        await renderPageIntoBox(currentPage, slideBox, scale);
-        if (checkDead()) return;
-        for (const tc of thumbCanvases) {
-          tc.btn.classList.toggle('is-active', tc.pageNum === currentPage);
+        await renderPageIntoBox(targetPage, slideBox, scale, {
+          expectedEpoch: stageEpoch,
+          isAborted,
+          onTask: (kind, task) => {
+            if (kind === 'render') activeSlideTask = task;
+            else activeSlideTl = task;
+          },
+        });
+        if (checkDead() || isAborted()) return;
+        for (const tc of thumbs) {
+          tc.btn.classList.toggle('is-active', tc.pageNum === targetPage);
         }
         const activeBtn = filmstrip.querySelector('.ws-slide-thumb.is-active');
         activeBtn?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
       };
 
-      await renderCurrentSlide();
-      if (checkDead()) return;
-
-      (async () => {
-        for (const tc of thumbCanvases) {
-          if (checkDead()) break;
-          if (tc.rendered) continue;
-          tc.rendered = true;
-          try {
-            const p = await pdfDoc.getPage(tc.pageNum);
-            if (checkDead()) break;
-            const vp1 = p.getViewport({ scale: 1 });
-            const tScale = Math.min(96 / vp1.width, 64 / vp1.height);
-            const vp = p.getViewport({ scale: tScale });
-            const thumbDpr = Math.min(global.devicePixelRatio || 1, 2);
-            const tCssW = Math.max(1, Math.floor(vp.width));
-            const tCssH = Math.max(1, Math.floor(vp.height));
-            tc.canvas.width = Math.max(1, Math.floor(vp.width * thumbDpr));
-            tc.canvas.height = Math.max(1, Math.floor(vp.height * thumbDpr));
-            tc.canvas.style.width = `${tCssW}px`;
-            tc.canvas.style.height = `${tCssH}px`;
-            await p.render({
-              canvasContext: tc.canvas.getContext('2d'),
-              viewport: vp,
-              transform: thumbDpr !== 1 ? [thumbDpr, 0, 0, thumbDpr, 0, 0] : undefined,
-            }).promise;
-          } catch {}
-        }
-      })();
-
       slideStageEl._renderCurrentSlide = renderCurrentSlide;
+
+      await renderCurrentSlide();
+      if (checkDead() || stageEpoch !== viewEpoch) return;
+
+      if (showFilmstrip) {
+        (async () => {
+          for (const tc of thumbs) {
+            if (checkDead() || stageEpoch !== viewEpoch) break;
+            if (tc.rendered) continue;
+            tc.rendered = true;
+            try {
+              const p = await pdfDoc.getPage(tc.pageNum);
+              if (checkDead() || stageEpoch !== viewEpoch) break;
+              const vp1 = p.getViewport({ scale: 1 });
+              const tScale = Math.min(96 / vp1.width, 64 / vp1.height);
+              const vp = p.getViewport({ scale: tScale });
+              const thumbDpr = Math.min(global.devicePixelRatio || 1, 2);
+              const tCssW = Math.max(1, Math.floor(vp.width));
+              const tCssH = Math.max(1, Math.floor(vp.height));
+              tc.canvas.width = Math.max(1, Math.floor(vp.width * thumbDpr));
+              tc.canvas.height = Math.max(1, Math.floor(vp.height * thumbDpr));
+              tc.canvas.style.width = `${tCssW}px`;
+              tc.canvas.style.height = `${tCssH}px`;
+              const thumbTask = p.render({
+                canvasContext: tc.canvas.getContext('2d'),
+                viewport: vp,
+                transform: thumbDpr !== 1 ? [thumbDpr, 0, 0, thumbDpr, 0, 0] : undefined,
+              });
+              activeRenderTasks.add(thumbTask);
+              try {
+                await thumbTask.promise;
+              } finally {
+                activeRenderTasks.delete(thumbTask);
+              }
+            } catch {}
+          }
+        })();
+      }
     }
 
     function goToPage(p) {
@@ -563,8 +697,13 @@
       }
     }
 
+    let lastStageWidth = 0;
+    let lastStageHeight = 0;
+
     async function rebuildView() {
       if (checkDead()) return;
+      lastStageWidth = Math.round(stageEl.clientWidth || 0);
+      lastStageHeight = Math.round(stageEl.clientHeight || 0);
       let pos = null;
       if (!consumedInit) {
         consumedInit = true;
@@ -645,28 +784,42 @@
       global.addEventListener('keydown', keyHandler);
     }
 
-    resizeObserver = new ResizeObserver(() => {
-      if (zoomMode !== 'fit' || checkDead()) return;
-      const w = stageEl.clientWidth || 0;
-      if (Math.abs(w - lastStageW) < 2) return;
-      lastStageW = w;
-      if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(() => {
-        if (!checkDead() && zoomMode === 'fit') {
-          if (mode === 'slide' && !slideContinuous) slideStageEl?._renderCurrentSlide?.();
-          else rebuildView();
-        }
-      }, 180);
-    });
-    lastStageW = stageEl.clientWidth || 0;
-    resizeObserver.observe(stageEl);
 
     await rebuildView();
     if (checkDead()) return deadCtrl();
 
+    const resizeNeeded = () => {
+      const w = Math.round(stageEl.clientWidth || 0);
+      const h = Math.round(stageEl.clientHeight || 0);
+      const single = mode === 'slide' && !slideContinuous;
+      if (w <= 0 || (single && h <= 0)) return null;
+      const changed = Math.abs(w - lastStageWidth) >= 2 || (single && Math.abs(h - lastStageHeight) >= 2);
+      return changed ? { w, h, single } : null;
+    };
+
+    resizeObserver = new ResizeObserver(() => {
+      if (zoomMode !== 'fit' || checkDead() || !resizeNeeded()) return;
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (checkDead() || zoomMode !== 'fit') return;
+        const next = resizeNeeded();
+        if (!next) return;
+        lastStageWidth = next.w;
+        lastStageHeight = next.h;
+        if (next.single) slideStageEl?._renderCurrentSlide?.();
+        else rebuildView();
+      }, 180);
+    });
+    resizeObserver.observe(stageEl);
+
     return {
       goToPage,
       getVisibleTextSnippets,
+      getRenderedPageBox(pageNum) {
+        const n = Number(pageNum);
+        if (!Number.isInteger(n) || n < 1 || n > numPages) return null;
+        return stageEl.querySelector(`.page[data-page-number="${n}"]`);
+      },
       jumpToAnchor({ page }) { if (Number.isInteger(page)) goToPage(page); },
       getAnchorInfo: () => ({ kind: 'pdf', page: currentPage }),
       getState: () => ({

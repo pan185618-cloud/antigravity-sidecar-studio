@@ -4,6 +4,38 @@
 
 本文件记录 Sidecar Studio（`antigravity-sidecar-studio`）所有正式版本的主要变更。各版本离线整合包与 SHA-256 校验信息请前往对应的 [GitHub Releases](https://github.com/burnerous/antigravity-sidecar-studio/releases) 页面获取。
 
+## [v1.6.7](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.7) (2026-12-18)
+
+- **非 UTF-8 写入防护与换行/BOM 无损往返**：
+  - **严格 UTF-8 校验与只读降级**：后端 `GET /api/file/read` 与 `POST /api/file/save` 新增严格 UTF-8 校验（`encoding === 'utf8'` 时若目标文件为非 UTF-8 编码或超过 128 MiB，返回 HTTP `422` / `UNSUPPORTED_ENCODING`）；前端对非 UTF-8 文本/Markdown 文件自动降级为只读预览并展示中英双语横幅提示（`text.unsupportedEncoding`），防止误保存损坏原文件。
+  - **无损行尾与 BOM 往返**：`text-viewer.js` 与 `diff-review.js` 在编辑、保存与差异对比全链路中完整保留原始 `CRLF` / `LF` / `CR` 换行符与 UTF-8 BOM。
+- **文本编辑器状态同步与随机压力验证**：
+  - 修复前后端编辑与撤销/重做状态同步问题，并通过上万次随机编辑及撤销/重做压力测试验证。
+- **Markdown 分屏生命周期加固与本地图片刷新**：
+  - **分屏内存与 O(1) 引用回收**：修复分屏高频重绘导致的 `mountedEntries` 累积与已退役 `blob:` URL 滞留，并以 O(1) 引用计数替代批量恢复时的全量 `document.images` / 缓存扫描。
+  - **自动增量失效与手动刷新**：接入 `WorkspaceWatcher` 路径级增量失效与溢出重新核对（含并发上限 4、超时重试与快照竞态防护），并在 Markdown 工具栏新增「刷新图片」按钮，刷新时保留编辑草稿、选区与焦点。
+- **测试可靠性与覆盖率扩展**：
+  - 修复 `run-property-tests.mjs` 失败状态传播问题，抽取共用 JSDOM 测试底座 `studio-harness.mjs` 并新增 `test-text-encoding-and-roundtrip.mjs`；全量覆盖扩展至 95 项单测/集成测试与 45 项属性测试（11,337 组用例）。
+
+## [v1.6.6](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.6) (2026-12-16)
+
+- **Markdown 本地图片预览与细分占位提示（Issue #14）**：
+  - **多路径解析与工作区权限边界**：新增 `markdown-image-utils.js` 与 `markdown-local-images.js`，支持文档相对路径、工作区根相对路径（`/assets/...`）、本机绝对路径与 `file://` URI（含中文、空格及混合百分号文件名）；通过 `renderer.image` + 每轮渲染独立的 `tokenMap` 保护 Windows 路径与 `file://` URI 穿过 `DOMPurify`，经现有 `/api/file/raw` 转 `blob:` 加载，不放宽严格 CSP；前后端（含 `security.mjs`）在触达文件系统前拦截未授权 UNC 网络路径，并拒绝编码分隔符（`%2F` / `%5C`）与非图片扩展名。
+  - **SVG 安全净化与占位文案细分**：`.svg` 资源先经 DOMPurify 净化、过滤外部 `url(...)` 并用 `XMLSerializer` 序列化为有效独立 XML 后再生成 `image/svg+xml` Blob；占位文案明确区分「正在加载本地图片」「本地图片不存在」「本地图片超出工作区范围」「本地图片加载失败」，远程图片保持默认屏蔽（`viewer.externalImage`）。
+  - **并发、缓存与生命周期**：限制并发请求上限（4）与单图大小上限（SVG 2 MiB / 位图 20 MiB），实现 100 条 LRU 缓存（跳过当前 DOM 已挂载 URL），支持工作区切换时通过 `onWorkspaceChange()` 实时刷新已挂载图片而不丢失编辑草稿，预览销毁与解码失败时及时 `revokeObjectURL`。
+- **PDF 真实 Web Worker 与前后端同步阻塞治理（Issue #12 / PR #13，感谢 [@liangshengsheng12333](https://github.com/liangshengsheng12333)）**：
+  - **恢复真实 PDF.js Web Worker**：移除主文档中的 `pdf.worker.min.js` 脚本标签，恢复在独立 Web Worker 线程完成 PDF 解析与字体转码；连续滚动模式新增优先可见页的串行渲染队列与 `ResizeObserver` 防重复全量重绘，并在加载失败时销毁 Worker。
+  - **轨迹按需懒加载与后端 I/O 优化**：对话轨迹视图改为切入页签或跳步时按需加载；后端拆分 `resolveConversationId`（`lib/conversation-id.mjs`）并加入 2s TTL 缓存、`GET /api/workspace/tree` 跳过全盘会话扫描，为 `createStudioServer` 增加 `fileVersionCache` 乐观锁缓存，并在 `WorkspaceWatcher` 中过滤忽略目录及 Office 临时文件。
+
+## [v1.6.5](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.5) (2026-12-15)
+
+- **PPT 预览新增区域框选批注、OOXML 空间反查与惰性 Set-of-Mark (SoM) 标注图（Issue #11）**：
+  - **视口无关归一化坐标与通用叠加层**：抽离纯函数几何/OOXML 反查模块 `region-geometry.js`（及 Node 导入入口 `lib/region-geometry.mjs`）与通用叠加层 `region-annotator.js`，所有框选与落点统一以 `{ x, y, w, h } ∈ [0, 1]` 存储；为 `pdf-viewer.js` 的 `renderPageIntoBox` 暴露 `onPageRendered` 渲染完成钩子（兼顾单页放映、连续滚动虚拟化重绘与缩放），本次仅向 PPT 预览启用并保留原生 PDF 扩展口。
+  - **Visual-to-OOXML Spatial Grounding 结构反查**：完善 `pptx-viewer.js` 的 `parsePptxBuffer`，提取 `p:cNvPr`（`id`/`name`）、占位符类型（含 `slideLayout` 继承几何回退）、非表格 `graphicFrame`（图表/SmartArt 边界）以及嵌套 `grpSp` 的 `off`/`ext`/`chOff`/`chExt` 缩放平移仿射变换；对框选/落点执行 AABB 相交检测，按重叠面积降序返回前 5 个命中元素（含 `shape_id`、名称、类型与 ≤ 40 字摘录，无命中时注明「空白/背景区域」），同时输出百分比与英寸（`1 inch = 914400 EMU`）范围。
+  - **双引擎互斥交互与全局待发队列双向同步**：PPT 工具栏新增「框选批注」模态开关（与 OOXML 编辑及 PDF `.textLayer` 划词严格互斥），基于 `setPointerCapture` 支持拖拽框选、点击落点、已有框点击编辑与拖拽平移、`Esc` 取消及轻量浮层（加入待发 / 仅此条发送 / 删除 / 取消）；全量接入全局 `stagedComments` 与 `WSAnchoredNotes`，删除队列卡片同步删框并重排编号，点击卡片直达对应 `Slide N` 并脉冲高亮框选区域。
+  - **惰性 SoM 合图与隔离落盘**：PDF 模式下将纯净底图缓存于内存 LRU（上限 16 页），仅在发送时按 `(file, slideIndex)` 将同页所有未删除框合并绘制为单张高清 `#1/#2` SoM PNG，无底图缓存或刷新后自动降级为纯文本结构化定位；新增 `POST /api/annotation/snapshot`（`lib/annotation-snapshots.mjs`，复用 token、`workspaceGen`、`CONV_ID_RE`、`assertAllowedPath`、PNG 魔数/`IHDR` 校验与原子写入），有活跃会话写入 `brain/<convId>/scratch/sidecar-annotations/`，独立模式回退 `cacheDir/annotations/`，均保留最近 40 张自动 LRU 清理，不污染 `.pptx` 目录。
+  - **双语 i18n 与测试覆盖**：补齐中英双语 i18n 与样式，新增 `tests/test-region-annotations.mjs`（鉴权、跨会话隔离、路径穿越、PNG 校验、40 张 LRU 清理、OOXML 反查与双引擎交互）及 `tests/prop-region-annotations.mjs`（9 项属性 3,000 组用例覆盖归一化↔像素↔EMU↔英寸投影、`grpSp` 变换与 Hit-Testing 不变量）。
+
 ## [v1.6.4](https://github.com/burnerous/antigravity-sidecar-studio/releases/tag/v1.6.4) (2026-12-13)
 
 - **修复标签栏自动灌入对话产生物、关闭后复活与重载顶替问题（Issue #10）**：

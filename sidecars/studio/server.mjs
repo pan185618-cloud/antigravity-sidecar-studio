@@ -33,6 +33,7 @@ import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
 
+import { saveAnnotationSnapshot } from './lib/annotation-snapshots.mjs';
 import { AnnotationsStore, normalizeFileKey } from './lib/annotations-store.mjs';
 import { readFileTranscriptHistory } from './lib/artifact-history.mjs';
 import { searchWorkspaceContent } from './lib/content-search.mjs';
@@ -57,6 +58,7 @@ import {
   isUnderRoot,
   makeHttpError,
   MAX_EXTERNAL_PREVIEW_FILES,
+  normalizeCase,
   resolveAppDataDir,
   SecurityManager,
 } from './lib/security.mjs';
@@ -68,6 +70,7 @@ import {
 } from './lib/static-registry.mjs';
 import { registerWorkspaceTabsRoutes, TabSessionStore } from './lib/tab-sessions.mjs';
 import {
+  clearConversationIdCache,
   extractProducedDocs,
   readFullTranscriptStep,
   readTranscriptSteps,
@@ -114,24 +117,15 @@ const MAX_HASH_VERSION_BYTES = 32 * 1024 * 1024; // 32 MB version digest limit
 const MAX_POST_BODY_BYTES = 180 * 1024 * 1024; // Early HTTP POST body limit (covers base64 up to 128 MiB)
 const UI_PREFS_PATH = '/api/ui/prefs';
 
+const MAX_FILE_VERSION_CACHE_ENTRIES = 256;
+const RACY_MTIME_WINDOW_MS = 1000;
+
 function versionFromBuffer(st, buf = null) {
   let digest = 'large';
   if (buf) {
     digest = createHash('sha256').update(buf).digest('hex').slice(0, 24);
   }
   return `${st.size}:${Math.round(st.mtimeMs * 1000)}:${digest}`;
-}
-
-function computeFileVersion(absPath, st) {
-  if (!st || st.size > MAX_HASH_VERSION_BYTES) {
-    return `${st?.size || 0}:${Math.round((st?.mtimeMs || 0) * 1000)}:large`;
-  }
-  try {
-    const buf = readFileSync(absPath);
-    return versionFromBuffer(st, buf);
-  } catch {
-    return `${st.size}:${Math.round(st.mtimeMs * 1000)}:unreadable`;
-  }
 }
 
 function readRawSlice(filePath, maxBytes) {
@@ -147,6 +141,28 @@ function readRawSlice(filePath, maxBytes) {
     return totalRead === maxBytes ? buf : buf.subarray(0, totalRead);
   } finally {
     closeSync(fd);
+  }
+}
+
+function hasNonUtf8Bom(buf) {
+  if (!buf || buf.length < 2) return false;
+  if (
+    buf.length >= 4 &&
+    ((buf[0] === 0xff && buf[1] === 0xfe && buf[2] === 0x00 && buf[3] === 0x00) ||
+      (buf[0] === 0x00 && buf[1] === 0x00 && buf[2] === 0xfe && buf[3] === 0xff))
+  ) {
+    return true;
+  }
+  return (buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff);
+}
+
+function isValidUtf8TextBuffer(buf) {
+  if (hasNonUtf8Bom(buf)) return false;
+  try {
+    new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -234,6 +250,63 @@ export function createStudioServer({
   const app = new SidecarApp();
   const security = new SecurityManager();
   const watcher = new WorkspaceWatcher();
+  const fileVersionCache = new Map();
+
+  const cacheFileVersion = (absPath, st, version) => {
+    if (!absPath || !st || !version || st.size > MAX_HASH_VERSION_BYTES) return;
+    const key = normalizeCase(absPath);
+    fileVersionCache.delete(key);
+    fileVersionCache.set(key, {
+      size: st.size,
+      mtimeMs: st.mtimeMs,
+      ctimeMs: st.ctimeMs,
+      ino: st.ino,
+      version,
+    });
+    while (fileVersionCache.size > MAX_FILE_VERSION_CACHE_ENTRIES) {
+      const oldestKey = fileVersionCache.keys().next().value;
+      fileVersionCache.delete(oldestKey);
+    }
+  };
+
+  const invalidateFileVersionCache = (absPath) => {
+    if (absPath) fileVersionCache.delete(normalizeCase(absPath));
+  };
+
+  const computeFileVersion = (absPath, st, { bypassCache = false } = {}) => {
+    if (!st || st.size > MAX_HASH_VERSION_BYTES) {
+      invalidateFileVersionCache(absPath);
+      return `${st?.size || 0}:${Math.round((st?.mtimeMs || 0) * 1000)}:large`;
+    }
+    const key = normalizeCase(absPath);
+    if (!bypassCache) {
+      const cached = fileVersionCache.get(key);
+      const latestTs = Math.max(st.mtimeMs, st.ctimeMs || 0);
+      if (
+        cached &&
+        cached.size === st.size &&
+        cached.mtimeMs === st.mtimeMs &&
+        cached.ctimeMs === st.ctimeMs &&
+        cached.ino === st.ino &&
+        Date.now() - latestTs >= RACY_MTIME_WINDOW_MS
+      ) {
+        return cached.version;
+      }
+    }
+    try {
+      const buf = readFileSync(absPath);
+      const version = versionFromBuffer(st, buf);
+      if (buf.length === st.size) {
+        cacheFileVersion(absPath, st, version);
+      } else {
+        invalidateFileVersionCache(absPath);
+      }
+      return version;
+    } catch {
+      invalidateFileVersionCache(absPath);
+      return `${st.size}:${Math.round(st.mtimeMs * 1000)}:unreadable`;
+    }
+  };
   const converter = new OfficeConverter({
     scriptPath: join(studioDir, 'scripts', 'office-to-pdf.ps1'),
     cacheDir,
@@ -419,7 +492,7 @@ export function createStudioServer({
     return typeof conversationId === 'string' ? conversationId.trim() : '';
   };
   const isGlobalAuxMode = () => !getHostConvId();
-  const effectiveConvId = (requestedRaw = '') => {
+  const effectiveConvId = (requestedRaw = '', opts = undefined) => {
     const hostRaw = getHostConvId();
     if (hostRaw) return resolveConversationId(appDataDir, hostRaw).conversationId;
 
@@ -427,7 +500,7 @@ export function createStudioServer({
     if (CONV_ID_RE.test(requested) && security.getBrainConvDir(appDataDir, requested)) {
       return requested;
     }
-    return resolveConversationId(appDataDir, '').conversationId;
+    return resolveConversationId(appDataDir, '', opts).conversationId;
   };
   const previewAccessOptions = (requestedConvId) => {
     const globalMode = isGlobalAuxMode();
@@ -513,7 +586,7 @@ export function createStudioServer({
         const dirInput = typeof data?.dir === 'string' && data.dir.trim() ? data.dir.trim() : rootPath;
         const dirPath = security.assertAllowedPath(dirInput, {
           appDataDir,
-          convId: effectiveConvId(),
+          convId: '',
           mustExist: true,
           expectDir: true,
           allowBrain: false,
@@ -592,10 +665,12 @@ export function createStudioServer({
     (data) => {
       try {
         const rootPath = security.assertAllowedRoot(data?.root || '');
+        const parsedSince = Number(data?.sinceRev);
+        const sinceRev = Number.isInteger(parsedSince) && parsedSince > 0 ? parsedSince : 0;
         return jsonResponse(ResponseClass, {
           success: true,
           root: rootPath,
-          ...watcher.getState(rootPath),
+          ...watcher.getState(rootPath, { sinceRev }),
         });
       } catch (err) {
         return handleApiError(ResponseClass, err);
@@ -627,6 +702,7 @@ export function createStudioServer({
           mustExist: false,
         });
         if (!existsSync(target)) {
+          invalidateFileVersionCache(target);
           return jsonResponse(ResponseClass, { success: true, path: target, exists: false });
         }
         const st = statSync(target);
@@ -686,9 +762,14 @@ export function createStudioServer({
           }
           buf = readFileSync(target);
           fileVersion =
-            st.size <= MAX_HASH_VERSION_BYTES
+            st.size <= MAX_HASH_VERSION_BYTES && buf.length <= MAX_HASH_VERSION_BYTES
               ? versionFromBuffer(st, buf)
               : versionFromBuffer(st, null);
+          if (st.size <= MAX_HASH_VERSION_BYTES && buf.length === st.size) {
+            cacheFileVersion(target, st, fileVersion);
+          } else {
+            invalidateFileVersionCache(target);
+          }
         }
         const ext = extname(target).toLowerCase();
         const contentType = ACTIVE_DOC_EXTS.has(ext)
@@ -769,7 +850,7 @@ export function createStudioServer({
 
         const force = data?.force === true;
         const currentSt = statSync(target);
-        const currentVersion = computeFileVersion(target, currentSt);
+        const currentVersion = computeFileVersion(target, currentSt, { bypassCache: true });
 
         if (!force) {
           const baseVersion = typeof data?.baseVersion === 'string' ? data.baseVersion.trim() : '';
@@ -844,6 +925,20 @@ export function createStudioServer({
 
         let buf;
         if (encoding === 'utf8') {
+          const oversized = currentSt.size > MAX_RAW_FILE_BYTES;
+          if (oversized || !isValidUtf8TextBuffer(readFileSync(target))) {
+            return jsonResponse(
+              ResponseClass,
+              {
+                success: false,
+                code: 'UNSUPPORTED_ENCODING',
+                error: oversized
+                  ? '目标文件超过 128 MiB，无法完整验证 UTF-8 编码，已拒绝写回'
+                  : '目标文件不是有效的 UTF-8 编码，已拒绝写回以防损坏原文件',
+              },
+              422
+            );
+          }
           const rawBytes = Buffer.byteLength(data.content, 'utf8');
           if (rawBytes > MAX_RAW_FILE_BYTES) {
             return jsonResponse(
@@ -858,8 +953,10 @@ export function createStudioServer({
         }
 
         const tmpPath = `${target}.${process.pid}.${Date.now()}.${randomBytes(4).toString('hex')}.ws-tmp`;
+        let tmpIno = 0;
         try {
           writeFileSync(tmpPath, buf, { flag: 'wx' });
+          tmpIno = statSync(tmpPath).ino || 0;
           // Re-verify target identity and optimistic version immediately before atomic swap
           const preSwapLst = lstatSync(target);
           if (preSwapLst.isSymbolicLink() || realpathSync(target) !== target) {
@@ -868,7 +965,7 @@ export function createStudioServer({
           if (
             (currentSt.ino && preSwapLst.ino && preSwapLst.ino !== currentSt.ino) ||
             Math.round(preSwapLst.mtimeMs * 1000) !== Math.round(currentSt.mtimeMs * 1000) ||
-            computeFileVersion(target, preSwapLst) !== currentVersion
+            computeFileVersion(target, preSwapLst, { bypassCache: true }) !== currentVersion
           ) {
             const latestSt = statSync(target);
             return jsonResponse(
@@ -878,12 +975,13 @@ export function createStudioServer({
                 conflict: true,
                 currentMtimeMs: latestSt.mtimeMs,
                 currentSize: latestSt.size,
-                currentVersion: computeFileVersion(target, latestSt),
+                currentVersion: computeFileVersion(target, latestSt, { bypassCache: true }),
                 error: '提交保存前文件发生变化，请刷新后重试',
               },
               409
             );
           }
+          invalidateFileVersionCache(target);
           renameSync(tmpPath, target);
         } catch (err) {
           const code = err?.code || '';
@@ -906,10 +1004,23 @@ export function createStudioServer({
         }
 
         const nextSt = statSync(target);
-        const nextVersion =
-          nextSt.size <= MAX_HASH_VERSION_BYTES
-            ? versionFromBuffer(nextSt, buf)
-            : versionFromBuffer(nextSt, null);
+        const sameWrittenFile =
+          nextSt.size === buf.length && (!tmpIno || !nextSt.ino || nextSt.ino === tmpIno);
+        let nextVersion;
+        if (sameWrittenFile) {
+          nextVersion =
+            nextSt.size <= MAX_HASH_VERSION_BYTES
+              ? versionFromBuffer(nextSt, buf)
+              : versionFromBuffer(nextSt, null);
+          if (nextSt.size <= MAX_HASH_VERSION_BYTES) {
+            cacheFileVersion(target, nextSt, nextVersion);
+          } else {
+            invalidateFileVersionCache(target);
+          }
+        } else {
+          invalidateFileVersionCache(target);
+          nextVersion = computeFileVersion(target, nextSt, { bypassCache: true });
+        }
         return jsonResponse(ResponseClass, {
           success: true,
           path: target,
@@ -986,6 +1097,8 @@ export function createStudioServer({
           }
 
           assertOriginalDirectory();
+          const tmpIno = statSync(tmpPath).ino || 0;
+          invalidateFileVersionCache(targetPath);
           if (overwrite) {
             targetStatus(targetPath);
             renameSync(tmpPath, targetPath);
@@ -1001,6 +1114,17 @@ export function createStudioServer({
           }
 
           const nextSt = statSync(targetPath);
+          const sameSavedFile =
+            nextSt.size === buf.length && (!tmpIno || !nextSt.ino || nextSt.ino === tmpIno);
+          let nextVersion;
+          if (sameSavedFile) {
+            nextVersion = versionFromBuffer(nextSt, nextSt.size <= MAX_HASH_VERSION_BYTES ? buf : null);
+            if (nextSt.size <= MAX_HASH_VERSION_BYTES) {
+              cacheFileVersion(targetPath, nextSt, nextVersion);
+            }
+          } else {
+            nextVersion = computeFileVersion(targetPath, nextSt, { bypassCache: true });
+          }
           const root = security.getRootPaths().find((path) => isUnderRoot(targetPath, path));
           const relBase = root || (brainDir && isUnderRoot(targetPath, brainDir) ? brainDir : '');
           return jsonResponse(ResponseClass, {
@@ -1010,7 +1134,7 @@ export function createStudioServer({
             name,
             mtimeMs: nextSt.mtimeMs,
             size: nextSt.size,
-            version: versionFromBuffer(nextSt, nextSt.size <= MAX_HASH_VERSION_BYTES ? buf : null),
+            version: nextVersion,
           });
         }
         return jsonResponse(ResponseClass, { success: false, conflict: true, error: '目标文件已存在' }, 409);
@@ -1048,6 +1172,53 @@ export function createStudioServer({
           isGlobalAuxMode,
         });
         return jsonResponse(ResponseClass, result);
+      } catch (err) {
+        return handleApiError(ResponseClass, err);
+      }
+    },
+    'POST'
+  );
+
+  // POST /api/annotation/snapshot
+  app.api(
+    '/api/annotation/snapshot',
+    (data) => {
+      try {
+        assertWorkspaceGen(data);
+        const hostConvId = getHostConvId();
+        const requestedConvId = typeof data?.conversationId === 'string' ? data.conversationId.trim() : '';
+        if (requestedConvId && !CONV_ID_RE.test(requestedConvId)) {
+          throw makeHttpError(400, 'Invalid conversationId');
+        }
+        if (hostConvId && requestedConvId && requestedConvId !== hostConvId) {
+          throw makeHttpError(403, 'Access denied: cross-conversation annotation snapshot is forbidden');
+        }
+        const activeConvId = hostConvId || requestedConvId;
+        const resolvedConvId = activeConvId ? effectiveConvId(activeConvId) : '';
+        const realSource = security.assertAllowedPath(data?.sourcePath || data?.path || '', {
+          appDataDir,
+          convId: resolvedConvId,
+          mustExist: true,
+          expectFile: true,
+          allowBrain: Boolean(resolvedConvId),
+          allowCrossConvBrain: false,
+          allowExternalPreview: true,
+          allowBrainSystemGenerated: false,
+        });
+        if (data?.encoding !== undefined && data.encoding !== 'base64') {
+          throw makeHttpError(400, 'Invalid encoding (expected base64)');
+        }
+        const saved = saveAnnotationSnapshot({
+          sourcePath: realSource,
+          slideIndex: data?.slideIndex,
+          content: data?.content,
+          appDataDir,
+          cacheDir: converter.getCapabilities().cacheDir,
+          security,
+          hostConvId,
+          requestedConvId,
+        });
+        return jsonResponse(ResponseClass, { success: true, ...saved });
       } catch (err) {
         return handleApiError(ResponseClass, err);
       }
@@ -1272,7 +1443,7 @@ export function createStudioServer({
       if (!message) {
         return jsonResponse(ResponseClass, { success: false, error: 'Missing message' }, 400);
       }
-      const convId = effectiveConvId(data?.conversationId);
+      const convId = effectiveConvId(data?.conversationId, { bypassCache: true });
       if (!convId) {
         return jsonResponse(
           ResponseClass,
@@ -1426,6 +1597,8 @@ export function createStudioServer({
     staticInfo,
     close: async () => {
       watcher.closeAll();
+      fileVersionCache.clear();
+      clearConversationIdCache(appDataDir);
       await app.close();
     },
   };
@@ -2555,6 +2728,90 @@ async function runSelfTests() {
     });
     assert.equal(rForceWithVer.status, 200);
     assert.equal(readFileSync(verFile, 'utf8'), 'confirmed-force');
+
+    // 10b-2. S1 server-side guard: refuse utf8 save over non-UTF-8 files (GBK, invalid UTF-8, UTF-16 LE BOM)
+    for (const [name, rawHex] of [
+      ['gbk-guard.md', 'd6d0cec40d0a61'],
+      ['invalid-utf8.txt', 'fffefd8081'],
+      ['utf16le-guard.txt', 'fffe61000a00'],
+    ]) {
+      const guardPath = join(wsDir, name);
+      const rawBuf = Buffer.from(rawHex, 'hex');
+      writeFileSync(guardPath, rawBuf);
+      const guardStat = await (await fetch(`${base}/api/file/stat?path=${encodeURIComponent(guardPath)}`)).json();
+      const guardSave = await fetch(`${base}/api/file/save`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': token },
+        body: JSON.stringify({
+          path: guardPath,
+          content: 'replaced',
+          encoding: 'utf8',
+          baseMtimeMs: guardStat.mtimeMs,
+          baseVersion: guardStat.version,
+        }),
+      });
+      assert.equal(guardSave.status, 422, `${name} must return 422`);
+      const guardJson = await guardSave.json();
+      assert.equal(guardJson.code, 'UNSUPPORTED_ENCODING');
+      assert.equal(readFileSync(guardPath).equals(rawBuf), true, `${name} bytes must stay unchanged`);
+    }
+
+    // Place an invalid byte beyond the read limit, with a valid ASCII prefix.
+    const oversized = join(wsDir, 'oversized-guard.txt');
+    writeFileSync(oversized, 'text');
+    truncateSync(oversized, MAX_RAW_FILE_BYTES);
+    writeFileSync(oversized, Buffer.from([0xff]), { flag: 'a' });
+    const oversizedStat = await (await fetch(base + '/api/file/stat?path=' + encodeURIComponent(oversized))).json();
+    for (const force of [false, true]) {
+      const response = await fetch(base + '/api/file/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Sidecar-Token': token },
+        body: JSON.stringify({
+          path: oversized, content: 'replaced', encoding: 'utf8', force,
+          baseVersion: oversizedStat.version, expectedConflictVersion: oversizedStat.version,
+        }),
+      });
+      assert.equal(response.status, 422, 'oversized UTF-8 save, force=' + force);
+      assert.equal((await response.json()).code, 'UNSUPPORTED_ENCODING');
+      assert.equal(statSync(oversized).size, MAX_RAW_FILE_BYTES + 1);
+      const fd = openSync(oversized, 'r');
+      try {
+        const tail = Buffer.alloc(1);
+        assert.equal(readSync(fd, tail, 0, 1, MAX_RAW_FILE_BYTES), 1);
+        assert.equal(tail[0], 0xff);
+      } finally {
+        closeSync(fd);
+      }
+    }
+
+    // 10b-3. Settle creation and the 150 ms debounce before each independent watch baseline.
+    const watchImg = join(wsDir, 'watch-test.png');
+    const replacement = join(wsDir, 'replacement.png');
+    writeFileSync(watchImg, 'original');
+    writeFileSync(replacement, 'replacement');
+    const watchState = async (sinceRev = 0) => {
+      const query = new URLSearchParams({ root: wsDir, sinceRev });
+      const result = await (await fetch(base + '/api/workspace/watch-state?' + query)).json();
+      assert.equal(result.success, true);
+      return result;
+    };
+    for (const [operation, mutate] of [
+      ['overwrite', () => writeFileSync(watchImg, 'overwritten')],
+      ['atomic rename', () => renameSync(replacement, watchImg)],
+    ]) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      const baseline = await watchState();
+      assert.equal((await watchState(baseline.rev + 100)).overflow, true, 'revision rollback');
+      mutate();
+      let observed;
+      for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        observed = await watchState(baseline.rev);
+        if (observed.rev > baseline.rev && (observed.overflow || observed.changedPaths.includes(watchImg))) break;
+      }
+      assert.ok(observed.rev > baseline.rev, operation + ' must advance watcher revision');
+      assert.ok(observed.overflow || observed.changedPaths.includes(watchImg), operation + ': ' + JSON.stringify(observed));
+    }
 
     // 10c. High 7 & Medium 4: Stale workspace generation & token-authenticated POST /api/doc/convert
     const curGen = studio.security.getGeneration();
